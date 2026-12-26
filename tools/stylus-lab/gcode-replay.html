@@ -1,0 +1,1320 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>FluidNC G-Code Replay — Stylus Lab</title>
+  <link rel="stylesheet" href="./assets/style.css" />
+  <style>
+    .replay-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 350px;
+      gap: 14px;
+      align-items: start;
+    }
+
+    .replay-grid.sidebar-collapsed {
+      grid-template-columns: 1fr;
+    }
+
+    .replay-grid.sidebar-collapsed .replay-sidebar {
+      display: none;
+    }
+
+    @media (max-width: 980px) {
+      .replay-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .stage-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .canvas-stage {
+      position: relative;
+      width: 100%;
+      height: 580px;
+      background: #020617;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+    }
+
+    .canvas-stage.dragover {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+
+    .canvas-stage canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .hud-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+
+    .state-pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .state-pill.ink {
+      background: rgba(220, 38, 38, 0.16);
+      color: #fca5a5;
+      border-color: rgba(220, 38, 38, 0.45);
+    }
+
+    .state-pill.travel,
+    .state-pill.zmove {
+      background: rgba(37, 99, 235, 0.18);
+      color: #93c5fd;
+      border-color: rgba(59, 130, 246, 0.45);
+    }
+
+    .state-pill.dwell {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fcd34d;
+      border-color: rgba(245, 158, 11, 0.45);
+    }
+
+    .rec-banner {
+      display: none;
+      background: var(--err-soft);
+      border: 1px solid rgba(248, 113, 113, 0.55);
+      color: #fecaca;
+      border-radius: var(--radius-sm);
+      padding: 9px 12px;
+      font-size: 13px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .rec-banner.visible {
+      display: flex;
+    }
+
+    .scrubber-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .scrubber-row input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .transport-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .replay-sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .panel-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .panel-grid.cols-4 {
+      grid-template-columns: repeat(4, 1fr);
+    }
+
+    .mini-input,
+    .mini-select {
+      width: 100%;
+      min-width: 0;
+      background: var(--bg-elevated);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 6px 8px;
+      font-size: 12.5px;
+      font-family: var(--mono);
+    }
+
+    .mini-select {
+      font-family: var(--sans);
+    }
+
+    .dropzone {
+      border: 1.5px dashed var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 9px 10px;
+      text-align: center;
+      font-size: 12.5px;
+      color: var(--text-muted);
+      background: var(--bg-elevated);
+      cursor: pointer;
+    }
+
+    .dropzone.dragover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--text);
+    }
+
+    .gcode-textarea {
+      width: 100%;
+      min-height: 112px;
+      background: #070a10;
+      color: #cbd5e1;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 8px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.45;
+      resize: vertical;
+    }
+
+    details.collapsible summary {
+      cursor: pointer;
+      font-size: 12.5px;
+      color: var(--accent);
+      user-select: none;
+      margin-top: 8px;
+    }
+
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .slider-row input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <h1>FluidNC G-Code Replay</h1>
+        <p class="subtitle">Kinematic animator, feedrate heatmap, <code>MediaRecorder</code> video &amp; <code>preview.png</code> exporter</p>
+      </div>
+      <nav class="nav" aria-label="Stylus Lab tools">
+        <a href="./index.html">Hub</a>
+        <a href="./sanity.html">Sanity Check</a>
+        <a href="./diagnostic.html">Diagnostic</a>
+        <a href="./launcher.html">Launcher</a>
+        <a href="./capture.html">Capture</a>
+        <a href="./gcode-replay.html" class="active">G-Code Replay</a>
+      </nav>
+    </header>
+
+    <div class="rec-banner mb-12" id="rec-banner" role="alert">
+      <span><strong>Keep this tab active during recording</strong>—background tabs throttle animation frames.</span>
+      <button type="button" id="btn-cancel-rec" class="danger">Cancel Recording</button>
+    </div>
+
+    <div class="stats-grid" aria-label="G-code telemetry">
+      <div class="stat">
+        <div class="label">Total Time</div>
+        <div class="value" id="st-time">0.0 s</div>
+      </div>
+      <div class="stat">
+        <div class="label">Pen Down / Up</div>
+        <div class="value ok" id="st-dist" style="font-size:14px;">0 / 0 mm</div>
+      </div>
+      <div class="stat">
+        <div class="label">Strokes / Lifts</div>
+        <div class="value" id="st-strokes">0 / 0</div>
+      </div>
+      <div class="stat">
+        <div class="label">G4 Dwells</div>
+        <div class="value warn" id="st-dwells">0 (0.0s)</div>
+      </div>
+      <div class="stat">
+        <div class="label">Feed (min/med/max)</div>
+        <div class="value" id="st-feed" style="font-size:12.5px;">0 / 0 / 0</div>
+      </div>
+      <div class="stat">
+        <div class="label">Codec</div>
+        <div class="value" id="st-codec" style="font-size:12px;">Checking…</div>
+      </div>
+    </div>
+
+    <div class="replay-grid" id="replay-grid">
+      <section class="stage-panel">
+        <div class="canvas-stage" id="canvas-stage">
+          <canvas id="replay-canvas" aria-label="FluidNC G-code kinematic replay canvas"></canvas>
+        </div>
+
+        <div class="hud-bar" id="hud-bar">
+          <span class="state-pill" id="hud-state">IDLE</span>
+          <span id="hud-time">t=0.00 / 0.00 s</span>
+          <span id="hud-xyz">X=0.0 Y=0.0 Z=4.0 mm</span>
+          <span id="hud-feed">F=0 mm/min</span>
+          <span id="hud-stroke" style="margin-left:auto;color:#cbd5e1;">Stroke —</span>
+        </div>
+
+        <div class="scrubber-row">
+          <span class="mono muted" id="scrub-cur" style="font-size:12px;min-width:52px;">0.0s</span>
+          <input type="range" id="scrubber" min="0" max="1000" value="0" aria-label="Timeline scrubber" />
+          <span class="mono muted" id="scrub-tot" style="font-size:12px;min-width:52px;text-align:right;">0.0s</span>
+        </div>
+
+        <div class="transport-row">
+          <button type="button" id="btn-play" class="primary">Play</button>
+          <button type="button" id="btn-restart">Restart</button>
+          <button type="button" id="btn-prev-stroke">← Prev Stroke</button>
+          <button type="button" id="btn-next-stroke">Next Stroke →</button>
+          <select id="sel-speed" class="mini-select" style="width:130px;" aria-label="Playback speed">
+            <option value="0.5">0.5×</option>
+            <option value="1">1× (Real-Time)</option>
+            <option value="2">2×</option>
+            <option value="4" selected>4×</option>
+            <option value="8">8×</option>
+            <option value="16">16×</option>
+            <option value="32">32×</option>
+          </select>
+          <button type="button" id="btn-toggle-sidebar" style="margin-left:auto;">Hide Sidebar</button>
+          <span class="toast" id="toast" aria-live="polite"></span>
+        </div>
+
+        <div class="transport-row">
+          <span class="muted mono" id="file-label" style="font-size:12px;">Source: sample_fluidnc.gcode</span>
+          <span class="muted mono" id="meta-label" style="font-size:12px;margin-left:auto;"></span>
+        </div>
+      </section>
+
+      <aside class="replay-sidebar" id="replay-sidebar">
+        <div class="card">
+          <h3>G-Code Input</h3>
+          <div class="dropzone" id="dropzone">
+            Drop .gcode / .nc / .gc / .txt or click to browse
+            <input type="file" id="file-input" accept=".gcode,.nc,.gc,.txt" style="display:none;" />
+          </div>
+          <div class="badge-row mt-12">
+            <button type="button" id="btn-load-sample" class="primary" style="flex:1;">Load Sample FluidNC G-Code</button>
+          </div>
+          <details class="collapsible">
+            <summary>Paste raw G-code text</summary>
+            <textarea id="gcode-input" class="gcode-textarea mt-12" spellcheck="false" aria-label="Raw G-code paste box"></textarea>
+            <button type="button" id="btn-parse-text" class="mt-12" style="width:100%;">Parse / Apply</button>
+          </details>
+        </div>
+
+        <div class="card">
+          <h3>Page &amp; Coordinates</h3>
+          <div class="panel-grid">
+            <label class="field-label">
+              Preset
+              <select id="sel-paper" class="mini-select">
+                <option value="210x297">A4 (210 × 297 mm)</option>
+                <option value="148x210">A5 (148 × 210 mm)</option>
+                <option value="215.9x279.4">Letter (215.9 × 279.4)</option>
+                <option value="custom">Custom</option>
+              </select>
+            </label>
+            <label class="field-label">
+              Origin Mode
+              <select id="sel-origin" class="mini-select">
+                <option value="yup">Y-up (Bottom-Left)</option>
+                <option value="ydown">Y-down (Top-Left)</option>
+              </select>
+            </label>
+            <label class="field-label">
+              Width (mm)
+              <input type="number" id="num-w" class="mini-input" value="210" step="0.1" min="10" />
+            </label>
+            <label class="field-label">
+              Height (mm)
+              <input type="number" id="num-h" class="mini-input" value="297" step="0.1" min="10" />
+            </label>
+          </div>
+          <button type="button" id="btn-swap-wh" class="mt-12" style="width:100%;">Swap Portrait / Landscape</button>
+
+          <label class="field-label mt-12" style="width:100%;">
+            Margins L / R / T / B (mm)
+            <div class="panel-grid cols-4">
+              <input type="number" id="m-l" class="mini-input" value="20" min="0" />
+              <input type="number" id="m-r" class="mini-input" value="20" min="0" />
+              <input type="number" id="m-t" class="mini-input" value="25" min="0" />
+              <input type="number" id="m-b" class="mini-input" value="25" min="0" />
+            </div>
+          </label>
+
+          <div class="panel-grid mt-12" style="align-items:end;">
+            <label class="toggle">
+              <input type="checkbox" id="chk-fit" />
+              <span>Fit Ink (Crop)</span>
+            </label>
+            <label class="field-label">
+              Crop Pad (mm)
+              <input type="number" id="num-pad" class="mini-input" value="6" min="0" max="50" />
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Plotter Kinematics &amp; Pen Logic</h3>
+          <div class="panel-grid">
+            <label class="field-label">
+              Z Threshold (mm)
+              <input type="number" id="num-zthresh" class="mini-input" value="2.0" step="0.1" />
+            </label>
+            <label class="field-label">
+              G4 Dwell Unit
+              <select id="sel-g4unit" class="mini-select">
+                <option value="s">Seconds (FluidNC)</option>
+                <option value="ms">Milliseconds (Marlin)</option>
+              </select>
+            </label>
+            <label class="field-label">
+              G0 Rapid XY (mm/min)
+              <input type="number" id="num-rapid" class="mini-input" value="4500" min="100" step="100" />
+            </label>
+            <label class="field-label">
+              Z Travel (mm/min)
+              <input type="number" id="num-zfeed" class="mini-input" value="1200" min="50" step="50" />
+            </label>
+          </div>
+          <div class="badge-row mt-12">
+            <label class="toggle">
+              <input type="checkbox" id="chk-inv-z" />
+              <span>Invert Z</span>
+            </label>
+            <label class="toggle">
+              <input type="checkbox" id="chk-servo" />
+              <span>Use M3/M5 Servo</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Visualization</h3>
+          <label class="field-label" style="width:100%;">
+            <span>Ink Width: <span class="mono" id="ink-w-label">0.45 mm</span></span>
+            <div class="slider-row">
+              <input type="range" id="rng-inkw" min="0.20" max="1.20" step="0.05" value="0.45" />
+            </div>
+          </label>
+          <div class="panel-grid mt-12">
+            <label class="field-label">
+              Color Mode
+              <select id="sel-color" class="mini-select">
+                <option value="kind">Stroke Kind</option>
+                <option value="feed">Feedrate Heatmap</option>
+              </select>
+            </label>
+            <label class="field-label">
+              Paper Theme
+              <select id="sel-theme" class="mini-select">
+                <option value="paper">Warm Paper (#fdfcf8)</option>
+                <option value="dark">Dark Blueprint (#020617)</option>
+              </select>
+            </label>
+          </div>
+          <div class="badge-row mt-12">
+            <label class="toggle"><input type="checkbox" id="chk-travel" checked /><span>Pen-Up (G0)</span></label>
+            <label class="toggle"><input type="checkbox" id="chk-dwell" checked /><span>G4 Halos</span></label>
+            <label class="toggle"><input type="checkbox" id="chk-guides" checked /><span>Page Guides</span></label>
+            <label class="toggle"><input type="checkbox" id="chk-head" checked /><span>Carriage Head</span></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Video &amp; QA Gate Export</h3>
+          <div class="panel-grid">
+            <label class="field-label">
+              Video FPS
+              <select id="sel-rec-fps" class="mini-select">
+                <option value="24">24 fps</option>
+                <option value="30" selected>30 fps</option>
+                <option value="60">60 fps</option>
+              </select>
+            </label>
+            <label class="field-label">
+              Rec Speed
+              <select id="sel-rec-speed" class="mini-select">
+                <option value="1">1×</option>
+                <option value="2">2×</option>
+                <option value="4" selected>4×</option>
+                <option value="8">8×</option>
+                <option value="16">16×</option>
+              </select>
+            </label>
+            <label class="field-label">
+              Video Height
+              <select id="sel-rec-res" class="mini-select">
+                <option value="720">720p</option>
+                <option value="1080" selected>1080p</option>
+              </select>
+            </label>
+            <label class="field-label">
+              PNG DPI
+              <select id="sel-png-dpi" class="mini-select">
+                <option value="150" selected>150 DPI</option>
+                <option value="300">300 DPI</option>
+              </select>
+            </label>
+          </div>
+          <label class="toggle mt-12" style="width:100%;">
+            <input type="checkbox" id="chk-rec-hud" checked />
+            <span>Include HUD Overlay in Video</span>
+          </label>
+          <div class="panel-grid mt-12">
+            <button type="button" id="btn-record" class="primary">Record Video</button>
+            <button type="button" id="btn-export-png">Export preview.png</button>
+          </div>
+          <button type="button" id="btn-export-stats" class="mt-12" style="width:100%;">Export gcode_stats.json</button>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="footer">
+      <span>100% client-side in memory • two-layer offscreen canvas • zero <code>innerHTML</code></span>
+      <a href="./index.html">← Back to Hub</a>
+    </footer>
+  </div>
+
+  <script src="./assets/pointer-core.js"></script>
+  <script src="./assets/gcode-parser.js"></script>
+  <script src="./assets/gcode-exporter.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      StylusCore.installGlobalErrorBanner();
+
+      var canvas = document.getElementById("replay-canvas");
+      var ctx = canvas.getContext("2d");
+      var offscreen = document.createElement("canvas");
+      var offCtx = offscreen.getContext("2d");
+
+      var els = {
+        grid: document.getElementById("replay-grid"),
+        stage: document.getElementById("canvas-stage"),
+        dropzone: document.getElementById("dropzone"),
+        fileInput: document.getElementById("file-input"),
+        gcodeInput: document.getElementById("gcode-input"),
+        fileLabel: document.getElementById("file-label"),
+        metaLabel: document.getElementById("meta-label"),
+        toast: document.getElementById("toast"),
+        recBanner: document.getElementById("rec-banner"),
+        scrubber: document.getElementById("scrubber"),
+        scrubCur: document.getElementById("scrub-cur"),
+        scrubTot: document.getElementById("scrub-tot"),
+        selSpeed: document.getElementById("sel-speed"),
+        btnPlay: document.getElementById("btn-play"),
+        btnToggleSidebar: document.getElementById("btn-toggle-sidebar"),
+        hudState: document.getElementById("hud-state"),
+        hudTime: document.getElementById("hud-time"),
+        hudXyz: document.getElementById("hud-xyz"),
+        hudFeed: document.getElementById("hud-feed"),
+        hudStroke: document.getElementById("hud-stroke"),
+        selPaper: document.getElementById("sel-paper"),
+        selOrigin: document.getElementById("sel-origin"),
+        numW: document.getElementById("num-w"),
+        numH: document.getElementById("num-h"),
+        mL: document.getElementById("m-l"),
+        mR: document.getElementById("m-r"),
+        mT: document.getElementById("m-t"),
+        mB: document.getElementById("m-b"),
+        chkFit: document.getElementById("chk-fit"),
+        numPad: document.getElementById("num-pad"),
+        numZThresh: document.getElementById("num-zthresh"),
+        selG4Unit: document.getElementById("sel-g4unit"),
+        numRapid: document.getElementById("num-rapid"),
+        numZFeed: document.getElementById("num-zfeed"),
+        chkInvZ: document.getElementById("chk-inv-z"),
+        chkServo: document.getElementById("chk-servo"),
+        rngInkW: document.getElementById("rng-inkw"),
+        inkWLabel: document.getElementById("ink-w-label"),
+        selColor: document.getElementById("sel-color"),
+        selTheme: document.getElementById("sel-theme"),
+        chkTravel: document.getElementById("chk-travel"),
+        chkDwell: document.getElementById("chk-dwell"),
+        chkGuides: document.getElementById("chk-guides"),
+        chkHead: document.getElementById("chk-head"),
+        selRecFps: document.getElementById("sel-rec-fps"),
+        selRecSpeed: document.getElementById("sel-rec-speed"),
+        selRecRes: document.getElementById("sel-rec-res"),
+        selPngDpi: document.getElementById("sel-png-dpi"),
+        chkRecHud: document.getElementById("chk-rec-hud"),
+        btnRecord: document.getElementById("btn-record"),
+        btnCancelRec: document.getElementById("btn-cancel-rec")
+      };
+
+      var detectedCodec = GCodeExporter.detectCodec();
+      document.getElementById("st-codec").textContent = detectedCodec
+        ? detectedCodec.mime.split(";")[0] + " (." + detectedCodec.ext + ")"
+        : "Unavailable";
+
+      var sourceName = "sample_fluidnc.gcode";
+      var rawGcode = GCodeParser.SAMPLE_FLUIDNC_GCODE;
+      var parsed = GCodeParser.parseGcode(rawGcode, {});
+
+      var sim = {
+        t: 0,
+        playing: false,
+        rafId: null,
+        lastTs: null,
+        lastRenderedIdx: -1,
+        holdUntilTs: null,
+        recording: false,
+        recHandle: null,
+        recSpeed: 4,
+        recHud: true
+      };
+
+      var viewTr = { scale: 1, offX: 0, offY: 0, boxX: 0, boxY: 0, boxW: 210, boxH: 297, paperW: 210, paperH: 297, yUp: true };
+
+      function setToast(msg, isErr) {
+        els.toast.textContent = msg;
+        els.toast.className = isErr ? "toast err" : "toast";
+        if (msg) {
+          clearTimeout(setToast._t);
+          setToast._t = setTimeout(function () {
+            els.toast.textContent = "";
+          }, 3600);
+        }
+      }
+
+      function readConfig() {
+        return {
+          paperW: Math.max(10, parseFloat(els.numW.value) || 210),
+          paperH: Math.max(10, parseFloat(els.numH.value) || 297),
+          yUp: els.selOrigin.value === "yup",
+          fitInk: els.chkFit.checked,
+          cropPad: Math.max(0, parseFloat(els.numPad.value) || 0),
+          mL: Math.max(0, parseFloat(els.mL.value) || 0),
+          mR: Math.max(0, parseFloat(els.mR.value) || 0),
+          mT: Math.max(0, parseFloat(els.mT.value) || 0),
+          mB: Math.max(0, parseFloat(els.mB.value) || 0),
+          zThreshold: parseFloat(els.numZThresh.value),
+          invertZ: els.chkInvZ.checked,
+          servoMode: els.chkServo.checked,
+          rapidFeed: Math.max(50, parseFloat(els.numRapid.value) || 4500),
+          zFeed: Math.max(10, parseFloat(els.numZFeed.value) || 1200),
+          dwellUnit: els.selG4Unit.value,
+          inkWidthMm: parseFloat(els.rngInkW.value) || 0.45,
+          colorMode: els.selColor.value,
+          theme: els.selTheme.value,
+          showTravel: els.chkTravel.checked,
+          showDwell: els.chkDwell.checked,
+          showGuides: els.chkGuides.checked,
+          showHead: els.chkHead.checked
+        };
+      }
+
+      function computeTransform(width, height, cfg) {
+        var boxX = 0, boxY = 0, boxW = cfg.paperW, boxH = cfg.paperH;
+        var bbox = parsed.stats.ink_bbox;
+        if (cfg.fitInk && bbox) {
+          boxX = bbox.minX - cfg.cropPad;
+          boxY = bbox.minY - cfg.cropPad;
+          boxW = Math.max(10, bbox.maxX - bbox.minX + cfg.cropPad * 2);
+          boxH = Math.max(10, bbox.maxY - bbox.minY + cfg.cropPad * 2);
+        }
+        var padPx = Math.min(width, height) * 0.04;
+        var scale = Math.min(Math.max(10, width - padPx * 2) / boxW, Math.max(10, height - padPx * 2) / boxH);
+        var drawW = boxW * scale;
+        var drawH = boxH * scale;
+        return {
+          scale: scale,
+          offX: (width - drawW) / 2 - boxX * scale,
+          offY: (height - drawH) / 2,
+          boxX: boxX,
+          boxY: boxY,
+          boxW: boxW,
+          boxH: boxH,
+          paperW: cfg.paperW,
+          paperH: cfg.paperH,
+          yUp: cfg.yUp
+        };
+      }
+
+      function mapX(wx, tr) {
+        return tr.offX + wx * tr.scale;
+      }
+
+      function mapY(wy, tr) {
+        return tr.yUp
+          ? tr.offY + (tr.boxY + tr.boxH - wy) * tr.scale
+          : tr.offY + (wy - tr.boxY) * tr.scale;
+      }
+
+      function getKindColor(kind, theme) {
+        if (theme === "dark") {
+          if (kind === "matra") return "#e2e8f0";
+          if (kind === "join") return "#94a3b8";
+          return "#f8fafc";
+        }
+        if (kind === "matra") return "#0f172a";
+        if (kind === "join") return "#475569";
+        return "#1e293b";
+      }
+
+      function getFeedColor(feed) {
+        var fMin = parsed.stats.feed_mm_min.min;
+        var fMax = parsed.stats.feed_mm_min.max;
+        var span = Math.max(1, fMax - fMin);
+        var u = Math.max(0, Math.min(1, (feed - fMin) / span));
+        // Slow corners: cool blue -> amber -> green -> fast red
+        var hue = (1 - u) * 215;
+        return "hsl(" + hue.toFixed(0) + ", 88%, 48%)";
+      }
+
+      function drawPaperAndGuides(targetCtx, width, height, tr, cfg) {
+        var isDark = cfg.theme === "dark";
+        targetCtx.fillStyle = isDark ? "#020617" : "#1e293b";
+        targetCtx.fillRect(0, 0, width, height);
+
+        var px0 = mapX(0, tr);
+        var px1 = mapX(tr.paperW, tr);
+        var py0 = mapY(tr.yUp ? tr.paperH : 0, tr);
+        var py1 = mapY(tr.yUp ? 0 : tr.paperH, tr);
+
+        targetCtx.fillStyle = isDark ? "#0b1220" : "#fdfcf8";
+        targetCtx.fillRect(px0, py0, px1 - px0, py1 - py0);
+
+        if (cfg.showGuides) {
+          targetCtx.strokeStyle = isDark ? "#334155" : "#94a3b8";
+          targetCtx.lineWidth = Math.max(1, width / 900);
+          targetCtx.strokeRect(px0, py0, px1 - px0, py1 - py0);
+
+          var mx0 = mapX(cfg.mL, tr);
+          var mx1 = mapX(tr.paperW - cfg.mR, tr);
+          var my0 = mapY(tr.yUp ? tr.paperH - cfg.mT : cfg.mT, tr);
+          var my1 = mapY(tr.yUp ? cfg.mB : tr.paperH - cfg.mB, tr);
+          targetCtx.save();
+          targetCtx.setLineDash([Math.max(4, width / 160), Math.max(4, width / 160)]);
+          targetCtx.strokeStyle = isDark ? "rgba(56,189,248,0.35)" : "rgba(59,130,246,0.45)";
+          targetCtx.lineWidth = Math.max(1, width / 1000);
+          targetCtx.strokeRect(mx0, my0, mx1 - mx0, my1 - my0);
+          targetCtx.restore();
+        }
+      }
+
+      function drawSegment(targetCtx, seg, frac, tr, cfg) {
+        if (seg.isDwell) {
+          if (!cfg.showDwell) return;
+          var dx = mapX(seg.x0, tr);
+          var dy = mapY(seg.y0, tr);
+          targetCtx.save();
+          targetCtx.strokeStyle = "rgba(245, 158, 11, 0.7)";
+          targetCtx.lineWidth = Math.max(1.2, 0.32 * tr.scale);
+          targetCtx.beginPath();
+          targetCtx.arc(dx, dy, Math.max(3.5, 1.3 * tr.scale), 0, Math.PI * 2);
+          targetCtx.stroke();
+          targetCtx.restore();
+          return;
+        }
+        if (seg.isZMove) return;
+
+        var x1 = seg.x0 + (seg.x1 - seg.x0) * frac;
+        var y1 = seg.y0 + (seg.y1 - seg.y0) * frac;
+        var sx0 = mapX(seg.x0, tr);
+        var sy0 = mapY(seg.y0, tr);
+        var sx1 = mapX(x1, tr);
+        var sy1 = mapY(y1, tr);
+
+        if (seg.isTravel) {
+          if (!cfg.showTravel) return;
+          targetCtx.save();
+          targetCtx.setLineDash([3, 4]);
+          targetCtx.strokeStyle = cfg.theme === "dark" ? "rgba(96, 165, 250, 0.45)" : "rgba(37, 99, 235, 0.36)";
+          targetCtx.lineWidth = Math.max(0.8, 0.22 * tr.scale);
+          targetCtx.beginPath();
+          targetCtx.moveTo(sx0, sy0);
+          targetCtx.lineTo(sx1, sy1);
+          targetCtx.stroke();
+          targetCtx.restore();
+          return;
+        }
+
+        if (seg.isInk) {
+          targetCtx.save();
+          targetCtx.strokeStyle = cfg.colorMode === "feed"
+            ? getFeedColor(seg.feed)
+            : getKindColor(seg.kind, cfg.theme);
+          targetCtx.lineWidth = Math.max(0.9, cfg.inkWidthMm * tr.scale);
+          targetCtx.lineCap = "round";
+          targetCtx.lineJoin = "round";
+          targetCtx.beginPath();
+          targetCtx.moveTo(sx0, sy0);
+          targetCtx.lineTo(sx1, sy1);
+          targetCtx.stroke();
+          targetCtx.restore();
+        }
+      }
+
+      function drawHeatmapLegend(targetCtx, width, height, cfg) {
+        if (cfg.colorMode !== "feed") return;
+        var lw = Math.min(200, Math.max(120, width * 0.24));
+        var lh = 10;
+        var lx = width - lw - 16;
+        var ly = 16;
+        var grad = targetCtx.createLinearGradient(lx, ly, lx + lw, ly);
+        grad.addColorStop(0, "hsl(215, 88%, 48%)");
+        grad.addColorStop(0.5, "hsl(107, 88%, 48%)");
+        grad.addColorStop(1, "hsl(0, 88%, 48%)");
+        targetCtx.save();
+        targetCtx.fillStyle = "rgba(11, 15, 23, 0.78)";
+        targetCtx.fillRect(lx - 8, ly - 8, lw + 16, lh + 26);
+        targetCtx.fillStyle = grad;
+        targetCtx.fillRect(lx, ly, lw, lh);
+        targetCtx.fillStyle = "#e6edf7";
+        targetCtx.font = "11px ui-monospace, monospace";
+        targetCtx.textAlign = "left";
+        targetCtx.fillText(Math.round(parsed.stats.feed_mm_min.min) + " mm/m", lx, ly + lh + 13);
+        targetCtx.textAlign = "right";
+        targetCtx.fillText(Math.round(parsed.stats.feed_mm_min.max) + " mm/m", lx + lw, ly + lh + 13);
+        targetCtx.restore();
+      }
+
+      function rebuildOffscreen(upToTime, dims) {
+        var d = dims || (binder ? binder.getState() : null);
+        if (!d || d.width <= 0 || d.height <= 0) return;
+        var cfg = readConfig();
+        viewTr = computeTransform(d.width, d.height, cfg);
+        drawPaperAndGuides(offCtx, d.width, d.height, viewTr, cfg);
+
+        var lastIdx = -1;
+        var segs = parsed.segments;
+        for (var i = 0; i < segs.length; i++) {
+          if (segs[i].t1 <= upToTime) {
+            drawSegment(offCtx, segs[i], 1, viewTr, cfg);
+            lastIdx = i;
+          } else {
+            break;
+          }
+        }
+        sim.lastRenderedIdx = lastIdx;
+      }
+
+      var uiHud = StylusCore.createRafScheduler(function () {
+        var st = sim._hudData;
+        if (!st) return;
+        els.hudState.textContent = st.state;
+        els.hudState.className = "state-pill " + st.pillClass;
+        els.hudTime.textContent = "t=" + st.t.toFixed(2) + " / " + st.total.toFixed(2) + " s";
+        els.hudXyz.textContent = "X=" + st.x.toFixed(1) + " Y=" + st.y.toFixed(1) + " Z=" + st.z.toFixed(1) + " mm";
+        els.hudFeed.textContent = "F=" + Math.round(st.feed) + " mm/min";
+        els.hudStroke.textContent = st.strokeText;
+        els.scrubCur.textContent = st.t.toFixed(1) + "s";
+        if (st.total > 0) {
+          els.scrubber.value = String(Math.round((st.t / st.total) * 1000));
+        } else {
+          els.scrubber.value = "0";
+        }
+      });
+
+      function renderFrame(forceFull, dims) {
+        var d = dims || (binder ? binder.getState() : null);
+        if (!d || d.width <= 0 || d.height <= 0) return;
+        var cfg = readConfig();
+        var segs = parsed.segments;
+
+        if (forceFull || sim.lastRenderedIdx === -1) {
+          rebuildOffscreen(sim.t, d);
+        } else if (sim.lastRenderedIdx >= 0 && segs[sim.lastRenderedIdx] && segs[sim.lastRenderedIdx].t1 > sim.t) {
+          rebuildOffscreen(sim.t, d);
+        } else {
+          for (var i = sim.lastRenderedIdx + 1; i < segs.length; i++) {
+            if (segs[i].t1 <= sim.t) {
+              drawSegment(offCtx, segs[i], 1, viewTr, cfg);
+              sim.lastRenderedIdx = i;
+            } else {
+              break;
+            }
+          }
+        }
+
+        ctx.drawImage(offscreen, 0, 0, d.width, d.height);
+
+        var activeSeg = null;
+        var frac = 0;
+        var nextIdx = sim.lastRenderedIdx + 1;
+        if (nextIdx >= 0 && nextIdx < segs.length) {
+          var cand = segs[nextIdx];
+          if (cand.t0 <= sim.t && cand.dt > 0) {
+            activeSeg = cand;
+            frac = Math.max(0, Math.min(1, (sim.t - cand.t0) / cand.dt));
+            drawSegment(ctx, cand, frac, viewTr, cfg);
+          }
+        }
+
+        var hx = 0, hy = 0, hz = 4.0, hFeed = 0, hState = "IDLE", hStroke = "Stroke —", pillClass = "";
+        if (activeSeg) {
+          hx = activeSeg.x0 + (activeSeg.x1 - activeSeg.x0) * frac;
+          hy = activeSeg.y0 + (activeSeg.y1 - activeSeg.y0) * frac;
+          hz = activeSeg.z0 + (activeSeg.z1 - activeSeg.z0) * frac;
+          hFeed = activeSeg.feed;
+          hState = activeSeg.state;
+          hStroke = "Stroke " + activeSeg.strokeNum + (activeSeg.token ? " | " + activeSeg.token : "");
+        } else if (sim.lastRenderedIdx >= 0) {
+          var prev = segs[sim.lastRenderedIdx];
+          hx = prev.x1;
+          hy = prev.y1;
+          hz = prev.z1;
+          hFeed = prev.feed;
+          hState = sim.t >= parsed.stats.total_time_s ? "DONE" : prev.state;
+          hStroke = "Stroke " + prev.strokeNum + (prev.token ? " | " + prev.token : "");
+        }
+
+        if (hState === "INK") pillClass = "ink";
+        else if (hState === "PEN UP") pillClass = "travel";
+        else if (hState === "Z MOVE") pillClass = "zmove";
+        else if (hState === "G4 DWELL") pillClass = "dwell";
+
+        if (cfg.showHead && segs.length > 0) {
+          var px = mapX(hx, viewTr);
+          var py = mapY(hy, viewTr);
+          ctx.save();
+          if (hState === "G4 DWELL") {
+            var pulse = 7 + Math.sin(frac * Math.PI) * 8;
+            ctx.strokeStyle = "rgba(245, 158, 11, 0.85)";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(px, py, pulse, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.fillStyle = "#f59e0b";
+            ctx.beginPath();
+            ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (hState === "INK") {
+            ctx.fillStyle = "#dc2626";
+            ctx.beginPath();
+            ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            ctx.strokeStyle = "#2563eb";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(px, py, 5, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        drawHeatmapLegend(ctx, d.width, d.height, cfg);
+
+        if (sim.recording && sim.recHud) {
+          ctx.save();
+          ctx.fillStyle = "rgba(11, 15, 23, 0.78)";
+          ctx.fillRect(12, d.height - 34, Math.min(d.width - 24, 520), 24);
+          ctx.fillStyle = "#f8fafc";
+          ctx.font = "12px ui-monospace, monospace";
+          ctx.fillText(
+            hState + "  t=" + sim.t.toFixed(2) + "/" + parsed.stats.total_time_s.toFixed(2) + "s  " + hStroke,
+            20,
+            d.height - 18
+          );
+          ctx.restore();
+        }
+
+        sim._hudData = {
+          state: hState,
+          pillClass: pillClass,
+          t: sim.t,
+          total: parsed.stats.total_time_s,
+          x: hx,
+          y: hy,
+          z: hz,
+          feed: hFeed,
+          strokeText: hStroke
+        };
+        uiHud.schedule();
+      }
+
+      var binder = StylusCore.bindResponsiveCanvas(canvas, function (dims) {
+        offscreen.width = Math.round(dims.width * dims.dpr);
+        offscreen.height = Math.round(dims.height * dims.dpr);
+        offCtx.setTransform(dims.dpr, 0, 0, dims.dpr, 0, 0);
+        renderFrame(true, dims);
+      });
+
+      function updateStatsUi() {
+        var s = parsed.stats;
+        document.getElementById("st-time").textContent = s.total_time_s.toFixed(1) + " s";
+        document.getElementById("st-dist").textContent = s.pen_down_dist_mm.toFixed(1) + " / " + s.pen_up_dist_mm.toFixed(1) + " mm";
+        document.getElementById("st-strokes").textContent = s.stroke_count + " / " + s.pen_lifts;
+        document.getElementById("st-dwells").textContent = s.dwell_count + " (" + s.dwell_time_s.toFixed(2) + "s)";
+        document.getElementById("st-feed").textContent = Math.round(s.feed_mm_min.min) + " / " + Math.round(s.feed_mm_min.median) + " / " + Math.round(s.feed_mm_min.max);
+        els.scrubTot.textContent = s.total_time_s.toFixed(1) + "s";
+        els.fileLabel.textContent = "Source: " + sourceName;
+
+        var meta = [];
+        if (s.headers.paperW && s.headers.paperH) meta.push("Paper " + s.headers.paperW + "×" + s.headers.paperH + " mm");
+        if (Number.isFinite(s.headers.zUp) && Number.isFinite(s.headers.zDown)) meta.push("Z_UP=" + s.headers.zUp + " Z_DOWN=" + s.headers.zDown);
+        if (s.headers.lang) meta.push("Lang: " + s.headers.lang);
+        els.metaLabel.textContent = meta.join(" | ");
+      }
+
+      function applyHeaderHints(headers) {
+        if (headers.paperW && headers.paperH) {
+          els.numW.value = String(headers.paperW);
+          els.numH.value = String(headers.paperH);
+          var key = headers.paperW + "x" + headers.paperH;
+          if (key === "210x297" || key === "148x210" || key === "215.9x279.4") {
+            els.selPaper.value = key;
+          } else {
+            els.selPaper.value = "custom";
+          }
+        }
+        if (Number.isFinite(headers.zUp) && Number.isFinite(headers.zDown)) {
+          els.numZThresh.value = ((headers.zUp + headers.zDown) / 2).toFixed(1);
+          els.chkInvZ.checked = headers.zDown > headers.zUp;
+        }
+      }
+
+      function loadProgram(text, name, detectHeaders, resetTime) {
+        rawGcode = String(text || "");
+        if (name) sourceName = name;
+        if (detectHeaders) {
+          var hdr = GCodeParser.scanHeaders(rawGcode.split(/\r?\n/));
+          applyHeaderHints(hdr);
+        }
+        parsed = GCodeParser.parseGcode(rawGcode, readConfig());
+        if (resetTime) {
+          setPlaying(false);
+          sim.t = 0;
+        } else {
+          sim.t = Math.min(sim.t, parsed.stats.total_time_s);
+        }
+        sim.lastRenderedIdx = -1;
+        updateStatsUi();
+        renderFrame(true);
+      }
+
+      function tick(ts) {
+        if (!sim.playing) {
+          sim.rafId = null;
+          sim.lastTs = null;
+          return;
+        }
+        if (sim.holdUntilTs !== null) {
+          renderFrame(false);
+          if (ts >= sim.holdUntilTs) {
+            sim.holdUntilTs = null;
+            sim.playing = false;
+            sim.rafId = null;
+            els.btnPlay.textContent = "Play";
+            if (sim.recHandle) {
+              sim.recHandle.stop();
+            }
+            return;
+          }
+          sim.rafId = window.requestAnimationFrame(tick);
+          return;
+        }
+
+        if (sim.lastTs === null) sim.lastTs = ts;
+        var dtReal = Math.min(0.1, (ts - sim.lastTs) / 1000);
+        sim.lastTs = ts;
+        var speed = sim.recording ? sim.recSpeed : (parseFloat(els.selSpeed.value) || 4);
+        sim.t = Math.min(parsed.stats.total_time_s, sim.t + dtReal * speed);
+        renderFrame(false);
+
+        if (sim.t >= parsed.stats.total_time_s) {
+          if (sim.recording) {
+            sim.holdUntilTs = ts + 600;
+            sim.rafId = window.requestAnimationFrame(tick);
+            return;
+          }
+          sim.playing = false;
+          sim.rafId = null;
+          sim.lastTs = null;
+          els.btnPlay.textContent = "Play";
+          return;
+        }
+        sim.rafId = window.requestAnimationFrame(tick);
+      }
+
+      function setPlaying(flag) {
+        if (flag && parsed.stats.total_time_s <= 0) return;
+        if (flag && sim.t >= parsed.stats.total_time_s) {
+          sim.t = 0;
+          sim.lastRenderedIdx = -1;
+        }
+        sim.playing = flag;
+        els.btnPlay.textContent = flag ? "Pause" : "Play";
+        if (flag && !sim.rafId) {
+          sim.lastTs = null;
+          sim.rafId = window.requestAnimationFrame(tick);
+        }
+      }
+
+      function setControlsLocked(locked) {
+        var ids = [
+          "btn-play", "btn-restart", "btn-prev-stroke", "btn-next-stroke", "sel-speed", "scrubber",
+          "btn-load-sample", "btn-parse-text", "btn-record", "btn-export-png", "btn-export-stats",
+          "sel-paper", "sel-origin", "num-w", "num-h", "btn-swap-wh", "m-l", "m-r", "m-t", "m-b",
+          "chk-fit", "num-pad", "num-zthresh", "sel-g4unit", "num-rapid", "num-zfeed", "chk-inv-z",
+          "chk-servo", "rng-inkw", "sel-color", "sel-theme", "chk-travel", "chk-dwell", "chk-guides", "chk-head"
+        ];
+        for (var i = 0; i < ids.length; i++) {
+          var el = document.getElementById(ids[i]);
+          if (el) el.disabled = locked;
+        }
+      }
+
+      function finishRecordingUi() {
+        sim.recording = false;
+        sim.recHandle = null;
+        sim.holdUntilTs = null;
+        els.recBanner.classList.remove("visible");
+        setControlsLocked(false);
+      }
+
+      function startRecording() {
+        if (!detectedCodec) {
+          setToast("No supported MediaRecorder codec found", true);
+          return;
+        }
+        if (parsed.stats.total_time_s <= 0) {
+          setToast("Load G-code before recording", true);
+          return;
+        }
+        sim.recSpeed = parseFloat(els.selRecSpeed.value) || 4;
+        sim.recHud = els.chkRecHud.checked;
+        sim.t = 0;
+        sim.lastRenderedIdx = -1;
+        renderFrame(true);
+
+        try {
+          sim.recHandle = GCodeExporter.createVideoRecorder(canvas, {
+            codec: detectedCodec,
+            fps: parseInt(els.selRecFps.value, 10) || 30,
+            videoBitsPerSecond: 5000000,
+            filenameStem: sourceName,
+            onSaved: function (info) {
+              finishRecordingUi();
+              setToast("Saved " + info.filename + " (" + Math.round(info.bytes / 1024) + " KB)");
+            },
+            onCancel: function () {
+              finishRecordingUi();
+              setToast("Recording cancelled");
+            },
+            onError: function (err) {
+              finishRecordingUi();
+              setToast("Recorder error: " + (err && err.message ? err.message : String(err)), true);
+            }
+          });
+        } catch (err) {
+          finishRecordingUi();
+          setToast(err && err.message ? err.message : String(err), true);
+          return;
+        }
+
+        sim.recording = true;
+        els.recBanner.classList.add("visible");
+        setControlsLocked(true);
+        setPlaying(true);
+      }
+
+      function stepStroke(dir) {
+        var times = parsed.strokeStartTimes;
+        if (!times.length) return;
+        setPlaying(false);
+        if (dir > 0) {
+          for (var i = 0; i < times.length; i++) {
+            if (times[i] > sim.t + 0.04) {
+              sim.t = times[i];
+              renderFrame(true);
+              return;
+            }
+          }
+          sim.t = parsed.stats.total_time_s;
+        } else {
+          for (var j = times.length - 1; j >= 0; j--) {
+            if (times[j] < sim.t - 0.04) {
+              sim.t = times[j];
+              renderFrame(true);
+              return;
+            }
+          }
+          sim.t = 0;
+        }
+        renderFrame(true);
+      }
+
+      // Wire controls
+      els.btnPlay.addEventListener("click", function () { setPlaying(!sim.playing); });
+      document.getElementById("btn-restart").addEventListener("click", function () {
+        setPlaying(false);
+        sim.t = 0;
+        renderFrame(true);
+      });
+      document.getElementById("btn-prev-stroke").addEventListener("click", function () { stepStroke(-1); });
+      document.getElementById("btn-next-stroke").addEventListener("click", function () { stepStroke(1); });
+      els.scrubber.addEventListener("input", function () {
+        setPlaying(false);
+        sim.t = (parseFloat(els.scrubber.value) / 1000) * parsed.stats.total_time_s;
+        renderFrame(true);
+      });
+      els.btnToggleSidebar.addEventListener("click", function () {
+        var collapsed = els.grid.classList.toggle("sidebar-collapsed");
+        els.btnToggleSidebar.textContent = collapsed ? "Show Sidebar" : "Hide Sidebar";
+        binder.fit();
+        renderFrame(true);
+      });
+
+      els.btnRecord.addEventListener("click", startRecording);
+      els.btnCancelRec.addEventListener("click", function () {
+        setPlaying(false);
+        if (sim.recHandle) sim.recHandle.cancel();
+      });
+
+      document.getElementById("btn-export-png").addEventListener("click", function () {
+        var cfg = readConfig();
+        var dpi = parseInt(els.selPngDpi.value, 10) || 150;
+        GCodeExporter.exportPreviewPng({
+          paperW: cfg.paperW,
+          paperH: cfg.paperH,
+          dpi: dpi,
+          filenameStem: sourceName,
+          renderCompleted: function (targetCtx, w, h) {
+            var exportCfg = Object.assign({}, cfg, { fitInk: false });
+            var tr = computeTransform(w, h, exportCfg);
+            drawPaperAndGuides(targetCtx, w, h, tr, exportCfg);
+            for (var i = 0; i < parsed.segments.length; i++) {
+              drawSegment(targetCtx, parsed.segments[i], 1, tr, exportCfg);
+            }
+          }
+        }).then(function (info) {
+          setToast("Exported " + info.filename + " (" + info.width + "×" + info.height + ")");
+        }).catch(function (err) {
+          setToast("PNG export failed: " + err.message, true);
+        });
+      });
+
+      document.getElementById("btn-export-stats").addEventListener("click", function () {
+        var fname = GCodeExporter.exportStatsJson(parsed.stats, sourceName);
+        setToast("Downloaded " + fname);
+      });
+
+      document.getElementById("btn-load-sample").addEventListener("click", function () {
+        els.gcodeInput.value = GCodeParser.SAMPLE_FLUIDNC_GCODE;
+        loadProgram(GCodeParser.SAMPLE_FLUIDNC_GCODE, "sample_fluidnc.gcode", true, true);
+        setToast("Loaded sample FluidNC G-code");
+      });
+
+      document.getElementById("btn-parse-text").addEventListener("click", function () {
+        loadProgram(els.gcodeInput.value, "pasted.gcode", true, true);
+        setToast("Parsed " + parsed.stats.segment_count + " segments");
+      });
+
+      els.selPaper.addEventListener("change", function () {
+        if (els.selPaper.value !== "custom") {
+          var parts = els.selPaper.value.split("x");
+          els.numW.value = parts[0];
+          els.numH.value = parts[1];
+          renderFrame(true);
+        }
+      });
+
+      document.getElementById("btn-swap-wh").addEventListener("click", function () {
+        var tmp = els.numW.value;
+        els.numW.value = els.numH.value;
+        els.numH.value = tmp;
+        els.selPaper.value = "custom";
+        renderFrame(true);
+      });
+
+      els.rngInkW.addEventListener("input", function () {
+        els.inkWLabel.textContent = parseFloat(els.rngInkW.value).toFixed(2) + " mm";
+        renderFrame(true);
+      });
+
+      var reparseIds = ["num-zthresh", "chk-inv-z", "chk-servo", "num-rapid", "num-zfeed", "sel-g4unit"];
+      for (var i = 0; i < reparseIds.length; i++) {
+        document.getElementById(reparseIds[i]).addEventListener("change", function () {
+          loadProgram(rawGcode, sourceName, false, false);
+        });
+      }
+
+      var redrawIds = ["sel-origin", "num-w", "num-h", "m-l", "m-r", "m-t", "m-b", "chk-fit", "num-pad", "sel-color", "sel-theme", "chk-travel", "chk-dwell", "chk-guides", "chk-head"];
+      for (var j = 0; j < redrawIds.length; j++) {
+        document.getElementById(redrawIds[j]).addEventListener("change", function () {
+          renderFrame(true);
+        });
+      }
+
+      function handleFile(file) {
+        if (!file) return;
+        file.text().then(function (txt) {
+          els.gcodeInput.value = txt;
+          loadProgram(txt, file.name, true, true);
+          setToast("Loaded " + file.name);
+        });
+      }
+
+      els.dropzone.addEventListener("click", function () { els.fileInput.click(); });
+      els.fileInput.addEventListener("change", function () { handleFile(els.fileInput.files && els.fileInput.files[0]); });
+
+      [els.dropzone, els.stage].forEach(function (target) {
+        target.addEventListener("dragover", function (e) {
+          e.preventDefault();
+          target.classList.add("dragover");
+        });
+        target.addEventListener("dragleave", function () {
+          target.classList.remove("dragover");
+        });
+        target.addEventListener("drop", function (e) {
+          e.preventDefault();
+          target.classList.remove("dragover");
+          handleFile(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]);
+        });
+      });
+
+      window.addEventListener("keydown", function (e) {
+        var tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : "";
+        if (tag === "input" || tag === "textarea" || tag === "select") return;
+        if (sim.recording) return;
+        if (e.code === "Space") {
+          e.preventDefault();
+          setPlaying(!sim.playing);
+        } else if (e.key === "r" || e.key === "R") {
+          e.preventDefault();
+          setPlaying(false);
+          sim.t = 0;
+          renderFrame(true);
+        }
+      });
+
+      // Init with built-in sample
+      els.gcodeInput.value = GCodeParser.SAMPLE_FLUIDNC_GCODE;
+      loadProgram(GCodeParser.SAMPLE_FLUIDNC_GCODE, "sample_fluidnc.gcode", true, true);
+    })();
+  </script>
+</body>
+</html>

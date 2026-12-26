@@ -7,9 +7,13 @@ Self-contained, zero-build HTML/CSS/JS toolkit for stylus telemetry diagnostics,
 - `index.html` — Landing hub showing `window.isSecureContext`, protocol, API support, and links to all three tools.
 - `sanity.html` — Minimal canvas sanity check (`pointerdown` / `move` / `up` / `cancel` + `pen` / `touch` / `mouse` counters).
 - `diagnostic.html` — Environment probe, toggleable **Pen-only gate**, palm-rejection & `pointercancel` counters, pressure/tilt/altitude/azimuth/twist telemetry, coalesced Hz estimate, and JSON verdict report export.
-- `capture.html` — Time-indexed handwriting recorder (`schema_version: "1.0"`) with prompt selector, custom prompt input, session ID, baseline guide lines toggle, undo/clear, interruption flagging on `pointercancel`, and JSON download/copy.
+- `capture.html` — Time-indexed handwriting recorder (`schema_version: "1.0"`) with inline URL passage queue (`?q=`, `#b64=`), prompt selector, custom prompt input, session ID, baseline guide lines toggle, undo/clear, interruption flagging on `pointercancel`, and JSON download/copy.
+- `launcher.html` — Companion URL encoder & `postMessage` bridge for loading inline `en` / `bn` / `hi` passages or JSON gap lists into `capture.html`.
+- `gcode-replay.html` — FluidNC G-code kinematic animator with two-layer offscreen accumulation canvas, feedrate heatmap, `MediaRecorder` video export, high-DPI `preview.png`, and `gcode_stats.json` export.
 - `assets/style.css` — Shared dark-mode responsive stylesheet.
 - `assets/pointer-core.js` — Classic script helper providing error banners, environment probing, `try/catch`-guarded `getCoalescedEvents()` / `getPredictedEvents()`, `requestAnimationFrame` throttling, DPR-clamped `ResizeObserver` canvas fitting, and clipboard/download helpers.
+- `assets/gcode-parser.js` — Modular FluidNC G-code parser, kinematic timeline builder, and telemetry aggregator.
+- `assets/gcode-exporter.js` — `MediaRecorder` codec-probing video recorder plus 150/300 DPI `preview.png` and `gcode_stats.json` exporters.
 
 All internal links use relative paths (`./`, `../`) with zero external CDNs, npm dependencies, or build steps.
 
@@ -98,3 +102,17 @@ To isolate browser/WebView quirks from hardware issues:
 - [ ] **Palm rejection & interruptions (`capture.html`):** With **Pen-only gate** enabled, resting a finger/palm increments `Rejected touch` without drawing ink. Any `pointercancel` mid-stroke flags that stroke with `"interrupted": true`, turns it red, and increments `Interrupted`.
 - [ ] **Exported JSON schema:** Download from `capture.html` produces valid JSON containing `schema_version: "1.0"`, `session_id`, and `strokes[].points[]` with keys `t`, `x`, `y`, `dx`, `dy`, `p`, `tx`, `ty`, `alt`, `azi`, `c`.
 
+
+## FluidNC G-Code Replay (`gcode-replay.html`)
+
+### Default FluidNC Parameters
+- **Paper:** `A4 (210 × 297 mm)`, Origin `Y-up (Bottom-Left)`, Margins `L=20, R=20, T=25, B=25 mm`.
+- **Pen Detection:** `Z <= Z_threshold` (auto-filled to `(Z_UP + Z_DOWN) / 2` from header; sample sets `2.0 mm`), with optional **Invert Z** and **M3/M5 Servo Mode** toggles.
+- **Kinematics:** `G0 Rapid XY = 4500 mm/min`, `Z Travel = 1200 mm/min`, `G4 Dwell Unit = Seconds (FluidNC)` (switchable to `Milliseconds (Marlin/legacy)`).
+- **Rendering:** `Ink Width = 0.45 mm` (`0.20`–`1.20 mm`), Warm Paper (`#fdfcf8`) or Dark Blueprint (`#020617`), **Stroke Kind** (`ink`, `matra`, `join`) or **Feedrate Heatmap** with on-canvas legend bar.
+- **Shortcuts:** `Space` to Play/Pause, `R` to Restart.
+
+### Video, PNG & Telemetry Exports
+- **Record Video (`.mp4` / `.webm`):** Probes `MediaRecorder.isTypeSupported()` in strict priority order (`video/mp4;codecs=avc1.42E01E` → `video/mp4` → `video/webm;codecs=vp9` → `video/webm;codecs=vp8` → `video/webm`), rewinds to `t = 0`, locks controls, holds the final frame for `0.6 s`, and assembles the downloadable Blob strictly inside `recorder.onstop`.
+- **Export `preview.png`:** Renders the full completed plot at `150 DPI` or `300 DPI` onto a dedicated offscreen canvas and downloads `<gcode_stem>_preview.png` for `PLOTTER_QA_GATE.md`.
+- **Export `gcode_stats.json`:** Downloads the computed kinematic telemetry (`total_time_s`, `pen_down_dist_mm`, `pen_up_dist_mm`, `z_time_s`, `dwell_time_s`, `dwell_count`, `pen_lifts`, `stroke_count`, `segment_count`, `ink_bbox`, and `min/median/max` ink feedrate).
