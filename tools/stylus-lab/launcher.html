@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Passage Launcher — Stylus Lab</title>
+  <link rel="stylesheet" href="./assets/style.css" />
+  <style>
+    textarea {
+      width: 100%;
+      min-height: 150px;
+      background: var(--bg-elevated);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-family: var(--mono);
+      font-size: 13px;
+      line-height: 1.5;
+      resize: vertical;
+    }
+
+    textarea:focus {
+      outline: 2px solid var(--accent-soft);
+      border-color: var(--accent);
+    }
+
+    .url-box {
+      background: #070a10;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      word-break: break-all;
+      color: #bae6fd;
+      max-height: 140px;
+      overflow: auto;
+    }
+
+    .embed-frame {
+      width: 100%;
+      height: 760px;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      background: var(--bg);
+      display: none;
+    }
+
+    .embed-frame.visible {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <h1>Passage Launcher</h1>
+        <p class="subtitle">Encode inline <code>en</code> / <code>bn</code> / <code>hi</code> passages into <code>?q=</code> or <code>#b64=</code> for <code>capture.html</code></p>
+      </div>
+      <nav class="nav" aria-label="Stylus Lab tools">
+        <a href="./index.html">Hub</a>
+        <a href="./sanity.html">Sanity Check</a>
+        <a href="./diagnostic.html">Diagnostic</a>
+        <a href="./launcher.html" class="active">Launcher</a>
+        <a href="./capture.html">Capture</a>
+      </nav>
+    </header>
+
+    <div class="toolbar">
+      <label class="field-label">
+        Session ID (<code>sid</code>)
+        <input type="text" id="l-sid" />
+      </label>
+
+      <label class="field-label" style="min-width:110px;">
+        Language (<code>lang</code>)
+        <select id="l-lang">
+          <option value="en">en (English)</option>
+          <option value="bn">bn (Bengali)</option>
+          <option value="hi">hi (Hindi)</option>
+        </select>
+      </label>
+
+      <label class="field-label" style="min-width:115px;">
+        Mode (<code>mode</code>)
+        <select id="l-mode">
+          <option value="active">active</option>
+          <option value="baseline">baseline</option>
+        </select>
+      </label>
+
+      <label class="field-label" style="min-width:95px;">
+        Spacing
+        <input type="text" id="l-spacing" value="2" style="min-width:72px;width:82px;" />
+      </label>
+
+      <label class="field-label" style="min-width:140px;">
+        URL Encoding
+        <select id="l-encoding">
+          <option value="auto">Auto (#b64= if needed)</option>
+          <option value="b64">Force #b64= (Base64 JSON)</option>
+          <option value="q">Force ?q= (pipe-delimited)</option>
+        </select>
+      </label>
+    </div>
+
+    <section class="card mb-12">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+        <h2 style="margin:0;">Inline Passages or JSON Gap List</h2>
+        <div class="badge-row">
+          <button type="button" id="btn-sample-en">Sample EN</button>
+          <button type="button" id="btn-sample-bn">Sample BN</button>
+          <button type="button" id="btn-sample-hi">Sample HI</button>
+          <button type="button" id="btn-sample-json">Sample Gap JSON</button>
+        </div>
+      </div>
+      <p>
+        Paste one passage per line, pipe-separated (<code>||</code> or <code>|</code>), or a JSON array of
+        <code>{ id?, ambiguity_id?, target?, text, context_type?, min_valid? }</code> objects.
+      </p>
+      <textarea id="l-input" placeholder="Paste passages or JSON array here…"></textarea>
+
+      <div class="toolbar mt-12" style="margin-bottom:0;">
+        <button type="button" id="btn-build" class="primary">Build Capture URL</button>
+        <button type="button" id="btn-open-win">Open Capture Window</button>
+        <button type="button" id="btn-load-embed">Load in Embedded Pane</button>
+        <button type="button" id="btn-copy-url">Copy Relative URL</button>
+        <span class="toast" id="l-toast" aria-live="polite"></span>
+      </div>
+    </section>
+
+    <section class="card mb-12">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+        <h2 style="margin:0;">Generated Capture URL</h2>
+        <span class="badge info" id="l-url-meta">0 passages • 0 chars</span>
+      </div>
+      <div class="url-box" id="l-url-box">./capture.html</div>
+    </section>
+
+    <iframe id="l-embed" class="embed-frame mb-12" title="Embedded Stylus Lab Capture"></iframe>
+
+    <section class="card">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+        <h2 style="margin:0;">Captured JSON Bridge (<code>postMessage</code> / Manual Paste)</h2>
+        <div class="badge-row">
+          <button type="button" id="btn-validate-json">Validate JSON</button>
+          <button type="button" id="btn-download-bridge">Download Validated JSON</button>
+        </div>
+      </div>
+      <p>
+        When using the embedded pane or popup window on the same origin, clicking <strong>Send to Launcher</strong> or
+        <strong>Download Dataset JSON</strong> inside <code>capture.html</code> populates this box automatically.
+        You can also paste a downloaded JSON file here to verify its export contract before ingesting with
+        <code>loop_helper.py</code>.
+      </p>
+      <textarea id="l-bridge" placeholder="Captured schema_version: &quot;1.0&quot; JSON will appear here…"></textarea>
+      <div class="badge-row mt-12" id="l-bridge-status"></div>
+    </section>
+
+    <footer class="footer">
+      <span>Zero-build harness • relative paths only (<code>./capture.html</code>)</span>
+      <a href="./index.html">← Back to Hub</a>
+    </footer>
+  </div>
+
+  <script src="./assets/pointer-core.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      StylusCore.installGlobalErrorBanner();
+
+      var sidEl = document.getElementById("l-sid");
+      var langEl = document.getElementById("l-lang");
+      var modeEl = document.getElementById("l-mode");
+      var spacingEl = document.getElementById("l-spacing");
+      var encEl = document.getElementById("l-encoding");
+      var inputEl = document.getElementById("l-input");
+      var urlBoxEl = document.getElementById("l-url-box");
+      var urlMetaEl = document.getElementById("l-url-meta");
+      var toastEl = document.getElementById("l-toast");
+      var embedEl = document.getElementById("l-embed");
+      var bridgeEl = document.getElementById("l-bridge");
+      var bridgeStatusEl = document.getElementById("l-bridge-status");
+
+      sidEl.value = StylusCore.makeTimestampId("session");
+
+      var latestUrl = "./capture.html";
+
+      function setToast(msg, isErr) {
+        toastEl.textContent = msg;
+        toastEl.className = isErr ? "toast err" : "toast";
+        if (msg) {
+          clearTimeout(setToast._t);
+          setToast._t = setTimeout(function () {
+            toastEl.textContent = "";
+          }, 3200);
+        }
+      }
+
+      function encodeUtf8UrlSafeBase64(text) {
+        var bytes;
+        if (typeof window.TextEncoder === "function") {
+          bytes = new window.TextEncoder().encode(text);
+        } else {
+          var utf8 = unescape(encodeURIComponent(text));
+          bytes = new Uint8Array(utf8.length);
+          for (var i = 0; i < utf8.length; i++) {
+            bytes[i] = utf8.charCodeAt(i);
+          }
+        }
+        var binary = "";
+        for (var j = 0; j < bytes.length; j++) {
+          binary += String.fromCharCode(bytes[j]);
+        }
+        return window.btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+      }
+
+      function parseUserInput(rawText, lang, mode) {
+        var trimmed = (rawText || "").trim();
+        if (!trimmed) return { items: [], isJson: false };
+
+        if (trimmed[0] === "[" || trimmed[0] === "{") {
+          var parsed = JSON.parse(trimmed);
+          var arr = Array.isArray(parsed)
+            ? parsed
+            : parsed && Array.isArray(parsed.passages)
+              ? parsed.passages
+              : [];
+          var items = [];
+          for (var i = 0; i < arr.length; i++) {
+            var entry = arr[i];
+            if (typeof entry === "string" && entry.trim()) {
+              items.push({ text: entry.trim(), context_type: mode, min_valid: 1 });
+            } else if (entry && typeof entry === "object" && typeof entry.text === "string" && entry.text.trim()) {
+              items.push({
+                id: entry.id != null ? String(entry.id) : lang + "-" + String(i + 1).padStart(2, "0"),
+                ambiguity_id: entry.ambiguity_id != null ? String(entry.ambiguity_id) : null,
+                target: entry.target != null ? String(entry.target) : null,
+                text: entry.text.trim(),
+                context_type: entry.context_type != null ? String(entry.context_type) : mode,
+                min_valid: Number(entry.min_valid) >= 1 ? Math.floor(Number(entry.min_valid)) : 1
+              });
+            }
+          }
+          return { items: items, isJson: true };
+        }
+
+        var parts = trimmed.indexOf("\n") !== -1
+          ? trimmed.split(/\r?\n/)
+          : trimmed.indexOf("||") !== -1
+            ? trimmed.split("||")
+            : trimmed.split("|");
+
+        var list = [];
+        for (var j = 0; j < parts.length; j++) {
+          var line = parts[j].trim();
+          if (line) {
+            list.push({
+              id: lang + "-" + String(list.length + 1).padStart(2, "0"),
+              text: line,
+              context_type: mode,
+              min_valid: 1
+            });
+          }
+        }
+        return { items: list, isJson: false };
+      }
+
+      function shouldUseBase64(items, isJson, encMode) {
+        if (encMode === "b64") return true;
+        if (encMode === "q") return false;
+        if (isJson) return true;
+        var joined = items.map(function (it) { return it.text; }).join("||");
+        if (joined.length > 1400) return true;
+        for (var i = 0; i < items.length; i++) {
+          var t = items[i].text;
+          if (t.indexOf("|") !== -1 || t.indexOf("\n") !== -1 || t.length > 260) {
+            return true;
+          }
+        }
+        return false;
+      }
+
+      function buildUrl() {
+        var lang = langEl.value;
+        var mode = modeEl.value;
+        var sid = (sidEl.value || "").trim() || StylusCore.makeTimestampId("session");
+        var spacing = parseInt(spacingEl.value || "2", 10);
+        if (!Number.isFinite(spacing) || spacing < 0) spacing = 2;
+
+        var parsed;
+        try {
+          parsed = parseUserInput(inputEl.value, lang, mode);
+        } catch (err) {
+          setToast("Invalid JSON input: " + (err && err.message ? err.message : String(err)), true);
+          return null;
+        }
+
+        if (!parsed.items.length) {
+          setToast("Add at least one passage or JSON entry", true);
+          return null;
+        }
+
+        var params = new URLSearchParams();
+        params.set("sid", sid);
+        params.set("lang", lang);
+        params.set("mode", mode);
+        params.set("spacing", String(spacing));
+
+        var useB64 = shouldUseBase64(parsed.items, parsed.isJson, encEl.value);
+        if (useB64) {
+          var jsonStr = JSON.stringify(parsed.items);
+          var b64 = encodeUtf8UrlSafeBase64(jsonStr);
+          latestUrl = "./capture.html?" + params.toString() + "#b64=" + b64;
+        } else {
+          var joined = parsed.items.map(function (it) { return it.text; }).join("||");
+          params.set("q", joined);
+          latestUrl = "./capture.html?" + params.toString();
+        }
+
+        urlBoxEl.textContent = latestUrl;
+        urlMetaEl.textContent =
+          parsed.items.length +
+          (parsed.items.length === 1 ? " passage" : " passages") +
+          " • " +
+          (useB64 ? "#b64=" : "?q=") +
+          " • " +
+          latestUrl.length +
+          " chars";
+
+        return latestUrl;
+      }
+
+      function renderBridgeStatus(badges) {
+        while (bridgeStatusEl.firstChild) {
+          bridgeStatusEl.removeChild(bridgeStatusEl.firstChild);
+        }
+        for (var i = 0; i < badges.length; i++) {
+          var span = document.createElement("span");
+          span.className = "badge " + badges[i].cls;
+          span.textContent = badges[i].text;
+          bridgeStatusEl.appendChild(span);
+        }
+      }
+
+      function validateBridgeJson() {
+        var raw = (bridgeEl.value || "").trim();
+        if (!raw) {
+          renderBridgeStatus([{ cls: "warn", text: "Paste or receive JSON first" }]);
+          return null;
+        }
+        try {
+          var obj = JSON.parse(raw);
+          var strokes = Array.isArray(obj.strokes) ? obj.strokes : [];
+          var interrupted = strokes.filter(function (s) { return Boolean(s.interrupted); }).length;
+          var hasSchema = obj.schema_version === "1.0";
+          renderBridgeStatus([
+            { cls: hasSchema ? "ok" : "warn", text: "schema_version: " + String(obj.schema_version) },
+            { cls: "info", text: "lang: " + String(obj.lang || "n/a") },
+            { cls: "info", text: "strokes: " + strokes.length },
+            { cls: interrupted > 0 ? "err" : "ok", text: "interrupted: " + interrupted }
+          ]);
+          return obj;
+        } catch (err) {
+          renderBridgeStatus([{ cls: "err", text: "Invalid JSON: " + (err && err.message ? err.message : String(err)) }]);
+          return null;
+        }
+      }
+
+      document.getElementById("btn-sample-en").addEventListener("click", function () {
+        langEl.value = "en";
+        modeEl.value = "baseline";
+        inputEl.value = [
+          "the quick brown fox jumps over the lazy dog",
+          "Sphinx of black quartz, judge my vow.",
+          "hello world, 1234567890"
+        ].join("\n");
+        buildUrl();
+      });
+
+      document.getElementById("btn-sample-bn").addEventListener("click", function () {
+        langEl.value = "bn";
+        modeEl.value = "active";
+        inputEl.value = [
+          "আমার সোনার বাংলা, আমি তোমায় ভালোবাসি।",
+          "পাখির ডাকে ভোর হলো, নতুন আলো উঠল।",
+          "০ ১ ২ ৩ ৪ ৫ ৬ ৭ ৮ ৯"
+        ].join("\n");
+        buildUrl();
+      });
+
+      document.getElementById("btn-sample-hi").addEventListener("click", function () {
+        langEl.value = "hi";
+        modeEl.value = "active";
+        inputEl.value = [
+          "मैं अपनी लिखावट का नमूना दर्ज कर रहा हूँ।",
+          "सुबह की धूप में सारा आकाश सुनहरा हो गया।",
+          "० १ २ ३ ४ ५ ६ ७ ८ ९"
+        ].join("\n");
+        buildUrl();
+      });
+
+      document.getElementById("btn-sample-json").addEventListener("click", function () {
+        langEl.value = "bn";
+        modeEl.value = "active";
+        inputEl.value = JSON.stringify([
+          {
+            id: "bn-gap-01",
+            ambiguity_id: "amb_bn_01",
+            target: "ক্ষ",
+            text: "শিক্ষা ও পরীক্ষা আমাদের জীবনের গুরুত্বপূর্ণ অংশ।",
+            context_type: "ligature_medial",
+            min_valid: 2
+          },
+          {
+            id: "hi-gap-02",
+            ambiguity_id: "amb_hi_02",
+            target: "ज्ञ",
+            text: "विज्ञान और ज्ञान से नया रास्ता खुलता है।",
+            context_type: "conjunct_initial",
+            min_valid: 2
+          }
+        ], null, 2);
+        buildUrl();
+      });
+
+      document.getElementById("btn-build").addEventListener("click", function () {
+        if (buildUrl()) setToast("Capture URL ready");
+      });
+
+      document.getElementById("btn-open-win").addEventListener("click", function () {
+        var url = buildUrl();
+        if (!url) return;
+        window.open(url, "_blank", "noopener=no");
+        setToast("Opened capture window");
+      });
+
+      document.getElementById("btn-load-embed").addEventListener("click", function () {
+        var url = buildUrl();
+        if (!url) return;
+        embedEl.src = url;
+        embedEl.classList.add("visible");
+        setToast("Loaded in embedded pane");
+      });
+
+      document.getElementById("btn-copy-url").addEventListener("click", function () {
+        var url = buildUrl();
+        if (!url) return;
+        StylusCore.copyText(url).then(function (res) {
+          if (res.ok) setToast("Copied URL (" + res.method + ")");
+          else setToast("Copy blocked — select URL manually", true);
+        });
+      });
+
+      document.getElementById("btn-validate-json").addEventListener("click", function () {
+        validateBridgeJson();
+      });
+
+      document.getElementById("btn-download-bridge").addEventListener("click", function () {
+        var obj = validateBridgeJson();
+        if (!obj) return;
+        var sid = String(obj.session_id || "session").replace(/[^a-zA-Z0-9_-]+/g, "-");
+        var fname = "stylus-capture-" + (obj.lang || "en") + "-" + sid + ".json";
+        StylusCore.downloadText(fname, JSON.stringify(obj, null, 2), "application/json;charset=utf-8");
+        setToast("Downloaded " + fname);
+      });
+
+      window.addEventListener("message", function (event) {
+        if (
+          window.location.origin &&
+          window.location.origin !== "null" &&
+          event.origin !== window.location.origin
+        ) {
+          return;
+        }
+        var data = event.data;
+        if (data && data.type === "stylus-lab:dataset" && data.payload) {
+          bridgeEl.value = JSON.stringify(data.payload, null, 2);
+          validateBridgeJson();
+          setToast("Received dataset via postMessage");
+        }
+      });
+
+      inputEl.value = [
+        "আমার সোনার বাংলা, আমি তোমায় ভালোবাসি।",
+        "मैं अपनी लिखावट का नमूना दर्ज कर रहा हूँ।"
+      ].join("\n");
+      buildUrl();
+    })();
+  </script>
+</body>
+</html>
+

@@ -5,21 +5,148 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Stroke Capture — Stylus Lab</title>
   <link rel="stylesheet" href="./assets/style.css" />
+  <style>
+    .passage-card {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      margin-bottom: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .passage-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .passage-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .passage-text {
+      font-size: 21px;
+      font-weight: 600;
+      line-height: 1.55;
+      color: #f8fafc;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: var(--sans), "Noto Sans Bengali", "Noto Sans Devanagari", "Nirmala UI", sans-serif;
+    }
+
+    .passage-nav {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .queue-strip {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 4px 2px 8px;
+      margin-bottom: 10px;
+      scrollbar-width: thin;
+    }
+
+    .queue-chip {
+      flex: 0 0 auto;
+      min-width: 112px;
+      max-width: 190px;
+      text-align: left;
+      padding: 7px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 12px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .queue-chip:hover {
+      border-color: var(--accent);
+      color: var(--text);
+    }
+
+    .queue-chip.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--text);
+    }
+
+    .queue-chip.done {
+      border-color: rgba(52, 211, 153, 0.45);
+      background: var(--ok-soft);
+      color: var(--ok);
+    }
+
+    .queue-chip.skipped {
+      border-style: dashed;
+      border-color: rgba(251, 191, 36, 0.45);
+      color: var(--warn);
+    }
+
+    .queue-chip-title {
+      font-family: var(--mono);
+      font-size: 11px;
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .queue-chip-preview {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 12px;
+      color: inherit;
+    }
+
+    .parse-note {
+      background: var(--warn-soft);
+      border: 1px solid rgba(251, 191, 36, 0.4);
+      color: #fde68a;
+      border-radius: var(--radius-sm);
+      padding: 8px 12px;
+      font-size: 12.5px;
+      margin-bottom: 10px;
+      display: none;
+    }
+
+    .parse-note.visible {
+      display: block;
+    }
+  </style>
 </head>
 <body>
   <div class="container">
     <header class="topbar">
       <div class="brand">
         <h1>Stroke Capture</h1>
-        <p class="subtitle">Time-indexed trajectory recorder for handwriting cloning (<code>schema_version: "1.0"</code>)</p>
+        <p class="subtitle">Inline URL passage queue (<code>en</code> / <code>bn</code> / <code>hi</code>) • <code>schema_version: "1.0"</code></p>
       </div>
       <nav class="nav" aria-label="Stylus Lab tools">
         <a href="./index.html">Hub</a>
         <a href="./sanity.html">Sanity Check</a>
         <a href="./diagnostic.html">Diagnostic</a>
+        <a href="./launcher.html">Launcher</a>
         <a href="./capture.html" class="active">Capture</a>
       </nav>
     </header>
+
+    <div class="parse-note" id="parse-note" role="status"></div>
 
     <div class="toolbar">
       <label class="field-label">
@@ -27,22 +154,37 @@
         <input type="text" id="input-session-id" />
       </label>
 
-      <label class="field-label" style="min-width:220px;">
-        Prompt preset
+      <label class="field-label" style="min-width:96px;">
+        Language
+        <select id="select-lang">
+          <option value="en">en (English)</option>
+          <option value="bn">bn (Bengali)</option>
+          <option value="hi">hi (Hindi)</option>
+        </select>
+      </label>
+
+      <label class="field-label" style="min-width:110px;">
+        Mode
+        <select id="select-mode">
+          <option value="baseline">baseline</option>
+          <option value="active">active</option>
+        </select>
+      </label>
+
+      <label class="field-label" style="min-width:210px;">
+        Preset / custom
         <select id="select-prompt">
+          <option value="__queue__">Active URL / loaded queue</option>
           <option value="the quick brown fox jumps over the lazy dog">the quick brown fox jumps over the lazy dog</option>
           <option value="hello world, 1234567890">hello world, 1234567890</option>
           <option value="Arpan Halder — Xiaomi Pad 7">Arpan Halder — Xiaomi Pad 7</option>
           <option value="Sphinx of black quartz, judge my vow.">Sphinx of black quartz, judge my vow.</option>
           <option value="a e i o u   g j p q y   b d f h k l t">a e i o u   g j p q y   b d f h k l t</option>
-          <option value="A B C D E F G H I J K L M">A B C D E F G H I J K L M</option>
-          <option value="N O P Q R S T U V W X Y Z">N O P Q R S T U V W X Y Z</option>
-          <option value="0 1 2 3 4 5 6 7 8 9  + - = / . , ! ?">0 1 2 3 4 5 6 7 8 9  + - = / . , ! ?</option>
           <option value="__custom__">Custom prompt…</option>
         </select>
       </label>
 
-      <label class="field-label" id="custom-prompt-wrap" style="display:none;min-width:220px;">
+      <label class="field-label" id="custom-prompt-wrap" style="display:none;min-width:210px;">
         Custom prompt
         <input type="text" id="input-custom-prompt" placeholder="Type phrase to capture…" />
       </label>
@@ -59,25 +201,39 @@
     </div>
 
     <div class="toolbar">
+      <button type="button" id="btn-prev">← Prev</button>
+      <button type="button" id="btn-next">Next →</button>
+      <button type="button" id="btn-skip">Skip</button>
       <button type="button" id="btn-undo">Undo Last Stroke</button>
       <button type="button" id="btn-clear" class="danger">Clear Pad</button>
+      <button type="button" id="btn-send-parent" style="display:none;">Send to Launcher</button>
       <button type="button" id="btn-copy-json">Copy JSON</button>
       <button type="button" id="btn-download-json" class="primary">Download Dataset JSON</button>
       <span class="toast" id="action-toast" aria-live="polite"></span>
     </div>
 
-    <div class="prompt-display">
-      <div>
-        <div class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:0.05em;">Active Prompt</div>
-        <div class="prompt-text" id="active-prompt-text">the quick brown fox jumps over the lazy dog</div>
+    <section class="passage-card" aria-label="Active passage prompt">
+      <div class="passage-head">
+        <div class="passage-meta">
+          <span class="badge info" id="badge-passage-pos">Passage 1 / 1</span>
+          <span class="badge" id="badge-lang">lang: en</span>
+          <span class="badge" id="badge-mode">mode: baseline</span>
+          <span class="badge" id="badge-spacing">spacing: 2</span>
+          <span class="badge" id="badge-target" style="display:none;"></span>
+          <span class="badge" id="badge-context" style="display:none;"></span>
+        </div>
+        <div class="badge-row">
+          <span class="badge ok" id="badge-attempt">Valid: 0 / 1 • Attempts: 0</span>
+          <span class="badge pen" id="badge-strokes">Strokes: 0</span>
+          <span class="badge info" id="badge-points">Points: 0</span>
+          <span class="badge warn" id="badge-rejected">Rejected touch: 0</span>
+          <span class="badge err" id="badge-interrupted">Interrupted: 0</span>
+        </div>
       </div>
-      <div class="badge-row">
-        <span class="badge pen" id="badge-strokes">Strokes: 0</span>
-        <span class="badge info" id="badge-points">Points: 0</span>
-        <span class="badge warn" id="badge-rejected">Rejected touch: 0</span>
-        <span class="badge err" id="badge-interrupted">Interrupted: 0</span>
-      </div>
-    </div>
+      <div class="passage-text" id="active-prompt-text" lang="en">the quick brown fox jumps over the lazy dog</div>
+    </section>
+
+    <div class="queue-strip" id="queue-strip" aria-label="Redundant passage queue"></div>
 
     <div class="pad-wrap tall">
       <div class="guide-overlay visible" id="guide-overlay" aria-hidden="true">
@@ -86,7 +242,7 @@
         <div class="guide-line baseline" style="top:64%;"></div>
         <div class="guide-line" style="top:84%;"></div>
       </div>
-      <div class="pad-watermark">Write naturally along the baseline</div>
+      <div class="pad-watermark">Write naturally along the baseline — prompt stays above canvas</div>
       <canvas id="capture-canvas" aria-label="Handwriting capture canvas"></canvas>
       <div class="pad-status" id="capture-status">Ready • pen-only</div>
     </div>
@@ -94,9 +250,9 @@
     <section class="card mt-12">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
         <h2 style="margin:0;">Latest Dataset Preview</h2>
-        <span class="muted mono" style="font-size:12px;">In-memory only • download to save permanently</span>
+        <span class="muted mono" style="font-size:12px;">Echoes <code>source_url</code>, <code>session_id</code>, <code>lang</code>, and per-stroke <code>ambiguity_id</code> / <code>prompt_index</code> / <code>context_type</code></span>
       </div>
-      <pre class="report-box" id="dataset-preview" style="max-height:220px;"></pre>
+      <pre class="report-box" id="dataset-preview" style="max-height:240px;"></pre>
     </section>
 
     <footer class="footer">
@@ -115,19 +271,181 @@
       var canvas = document.getElementById("capture-canvas");
       var ctx = canvas.getContext("2d");
 
+      var parseNoteEl = document.getElementById("parse-note");
       var sessionInput = document.getElementById("input-session-id");
+      var langSelect = document.getElementById("select-lang");
+      var modeSelect = document.getElementById("select-mode");
       var promptSelect = document.getElementById("select-prompt");
       var customWrap = document.getElementById("custom-prompt-wrap");
       var customInput = document.getElementById("input-custom-prompt");
       var activePromptEl = document.getElementById("active-prompt-text");
+      var queueStripEl = document.getElementById("queue-strip");
       var chkGuides = document.getElementById("chk-guides");
       var guideOverlay = document.getElementById("guide-overlay");
       var chkPenOnly = document.getElementById("chk-pen-only");
       var statusEl = document.getElementById("capture-status");
       var toastEl = document.getElementById("action-toast");
       var previewEl = document.getElementById("dataset-preview");
+      var btnSendParent = document.getElementById("btn-send-parent");
 
-      sessionInput.value = StylusCore.makeTimestampId("session");
+      var DEFAULT_PASSAGES = {
+        en: [
+          { id: "en-01", ambiguity_id: null, target: null, text: "the quick brown fox jumps over the lazy dog", context_type: "baseline", min_valid: 1 },
+          { id: "en-02", ambiguity_id: null, target: null, text: "hello world, 1234567890", context_type: "baseline", min_valid: 1 },
+          { id: "en-03", ambiguity_id: null, target: null, text: "Sphinx of black quartz, judge my vow.", context_type: "baseline", min_valid: 1 }
+        ],
+        bn: [
+          { id: "bn-01", ambiguity_id: null, target: null, text: "আমার সোনার বাংলা, আমি তোমায় ভালোবাসি।", context_type: "baseline", min_valid: 1 },
+          { id: "bn-02", ambiguity_id: null, target: null, text: "ক খ গ ঘ ঙ চ ছ জ ঝ ঞ ০ ১ ২ ৩ ৪ ৫ ৬ ৭ ৮ ৯", context_type: "baseline", min_valid: 1 }
+        ],
+        hi: [
+          { id: "hi-01", ambiguity_id: null, target: null, text: "मैं अपनी लिखावट का नमूना दर्ज कर रहा हूँ।", context_type: "baseline", min_valid: 1 },
+          { id: "hi-02", ambiguity_id: null, target: null, text: "क ख ग घ ङ च छ ज झ ञ ० १ २ ३ ४ ५ ६ ७ ८ ९", context_type: "baseline", min_valid: 1 }
+        ]
+      };
+
+      function showParseNote(msg) {
+        parseNoteEl.textContent = msg;
+        parseNoteEl.classList.add("visible");
+      }
+
+      function decodeUrlSafeBase64Utf8(b64) {
+        var normalized = String(b64 || "").trim().replace(/-/g, "+").replace(/_/g, "/");
+        normalized = normalized.replace(/\s+/g, "");
+        while (normalized.length % 4 !== 0) {
+          normalized += "=";
+        }
+        var binary = window.atob(normalized);
+        var bytes = new Uint8Array(binary.length);
+        for (var i = 0; i < binary.length; i++) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        if (typeof window.TextDecoder === "function") {
+          return new window.TextDecoder("utf-8").decode(bytes);
+        }
+        var escaped = "";
+        for (var j = 0; j < bytes.length; j++) {
+          escaped += "%" + bytes[j].toString(16).padStart(2, "0");
+        }
+        return decodeURIComponent(escaped);
+      }
+
+      function normalizePassage(raw, idx, lang, mode) {
+        if (typeof raw === "string") {
+          var t = raw.trim();
+          if (!t) return null;
+          return {
+            id: lang + "-" + String(idx + 1).padStart(2, "0"),
+            ambiguity_id: null,
+            target: null,
+            text: t,
+            context_type: mode,
+            min_valid: 1,
+            attempts: 0,
+            valid_count: 0,
+            interrupted_count: 0,
+            skipped: false
+          };
+        }
+        if (!raw || typeof raw !== "object") return null;
+        var text = typeof raw.text === "string" ? raw.text.trim() : "";
+        if (!text) return null;
+        var minValid = Number(raw.min_valid);
+        if (!Number.isFinite(minValid) || minValid < 1) {
+          minValid = 1;
+        }
+        return {
+          id: raw.id != null ? String(raw.id) : lang + "-" + String(idx + 1).padStart(2, "0"),
+          ambiguity_id: raw.ambiguity_id != null ? String(raw.ambiguity_id) : null,
+          target: raw.target != null ? String(raw.target) : null,
+          text: text,
+          context_type: raw.context_type != null ? String(raw.context_type) : mode,
+          min_valid: Math.floor(minValid),
+          attempts: 0,
+          valid_count: 0,
+          interrupted_count: 0,
+          skipped: false
+        };
+      }
+
+      function parseInlineArgs() {
+        var params = new URLSearchParams(window.location.search || "");
+        var rawLang = (params.get("lang") || "en").toLowerCase();
+        var lang = rawLang === "bn" || rawLang === "hi" ? rawLang : "en";
+        var rawMode = (params.get("mode") || "baseline").toLowerCase();
+        var mode = rawMode === "active" ? "active" : "baseline";
+        var rawSpacing = parseInt(params.get("spacing") || "2", 10);
+        var spacing = Number.isFinite(rawSpacing) && rawSpacing >= 0 ? rawSpacing : 2;
+        var sid = (params.get("sid") || "").trim() || StylusCore.makeTimestampId("session");
+
+        var passages = [];
+        var sourceKind = "default";
+
+        var hash = window.location.hash || "";
+        var b64Match = hash.match(/(?:^#|&)b64=([^&]+)/);
+        if (b64Match && b64Match[1]) {
+          try {
+            var decodedJson = decodeUrlSafeBase64Utf8(decodeURIComponent(b64Match[1]));
+            var parsed = JSON.parse(decodedJson);
+            var arr = Array.isArray(parsed)
+              ? parsed
+              : parsed && Array.isArray(parsed.passages)
+                ? parsed.passages
+                : [];
+            for (var i = 0; i < arr.length; i++) {
+              var item = normalizePassage(arr[i], i, lang, mode);
+              if (item) passages.push(item);
+            }
+            if (passages.length > 0) {
+              sourceKind = "hash:b64";
+            } else {
+              showParseNote("Warning: #b64= decoded cleanly but contained no valid passage entries.");
+            }
+          } catch (err) {
+            showParseNote("Failed to decode #b64= payload: " + (err && err.message ? err.message : String(err)));
+          }
+        }
+
+        if (passages.length === 0 && params.has("q")) {
+          var qRaw = params.get("q") || "";
+          var parts = qRaw.indexOf("||") !== -1 ? qRaw.split("||") : qRaw.split("|");
+          for (var j = 0; j < parts.length; j++) {
+            var p = normalizePassage(parts[j], j, lang, mode);
+            if (p) passages.push(p);
+          }
+          if (passages.length > 0) {
+            sourceKind = "query:q";
+          } else {
+            showParseNote("Warning: ?q= parameter contained no non-empty passages.");
+          }
+        }
+
+        if (passages.length === 0) {
+          var defaults = DEFAULT_PASSAGES[lang] || DEFAULT_PASSAGES.en;
+          for (var k = 0; k < defaults.length; k++) {
+            passages.push(normalizePassage(defaults[k], k, lang, mode));
+          }
+        }
+
+        return {
+          sid: sid,
+          lang: lang,
+          mode: mode,
+          spacing: spacing,
+          passages: passages,
+          sourceKind: sourceKind
+        };
+      }
+
+      var cfg = parseInlineArgs();
+      var queue = cfg.passages;
+      var currentIndex = 0;
+      var spacingGap = cfg.spacing;
+
+      sessionInput.value = cfg.sid;
+      langSelect.value = cfg.lang;
+      modeSelect.value = cfg.mode;
+      promptSelect.value = "__queue__";
 
       var strokes = [];
       var activeStrokes = new Map();
@@ -137,11 +455,47 @@
       var rejectedMouse = 0;
       var interruptedCount = 0;
 
-      function getCurrentPrompt() {
+      // Show "Send to Launcher" button when embedded or opened by same-origin launcher.
+      var hasHostWindow = false;
+      try {
+        hasHostWindow = (window.parent && window.parent !== window) || Boolean(window.opener);
+      } catch (_) {
+        hasHostWindow = false;
+      }
+      if (hasHostWindow) {
+        btnSendParent.style.display = "inline-flex";
+      }
+
+      function getActivePassage() {
         if (promptSelect.value === "__custom__") {
-          return (customInput.value || "").trim() || "(custom)";
+          return {
+            id: "custom",
+            ambiguity_id: null,
+            target: null,
+            text: (customInput.value || "").trim() || "(custom)",
+            context_type: "custom",
+            min_valid: 1,
+            attempts: 0,
+            valid_count: 0,
+            interrupted_count: 0,
+            skipped: false
+          };
         }
-        return promptSelect.value;
+        if (promptSelect.value !== "__queue__") {
+          return {
+            id: "preset",
+            ambiguity_id: null,
+            target: null,
+            text: promptSelect.value,
+            context_type: modeSelect.value,
+            min_valid: 1,
+            attempts: 0,
+            valid_count: 0,
+            interrupted_count: 0,
+            skipped: false
+          };
+        }
+        return queue[currentIndex] || queue[0];
       }
 
       function setToast(msg, isErr) {
@@ -151,7 +505,7 @@
           clearTimeout(setToast._t);
           setToast._t = setTimeout(function () {
             toastEl.textContent = "";
-          }, 3200);
+          }, 3400);
         }
       }
 
@@ -204,12 +558,99 @@
         redrawAll(dims);
       });
 
+      function renderQueueStrip() {
+        while (queueStripEl.firstChild) {
+          queueStripEl.removeChild(queueStripEl.firstChild);
+        }
+        for (var i = 0; i < queue.length; i++) {
+          (function (idx) {
+            var p = queue[idx];
+            var btn = document.createElement("button");
+            btn.type = "button";
+            var cls = "queue-chip";
+            if (idx === currentIndex && promptSelect.value === "__queue__") cls += " active";
+            else if (p.valid_count >= p.min_valid) cls += " done";
+            else if (p.skipped) cls += " skipped";
+            btn.className = cls;
+
+            var titleRow = document.createElement("div");
+            titleRow.className = "queue-chip-title";
+
+            var idSpan = document.createElement("span");
+            idSpan.textContent = p.id || "#" + (idx + 1);
+
+            var countSpan = document.createElement("span");
+            countSpan.textContent = p.valid_count + "/" + p.min_valid;
+
+            titleRow.appendChild(idSpan);
+            titleRow.appendChild(countSpan);
+
+            var prevSpan = document.createElement("div");
+            prevSpan.className = "queue-chip-preview";
+            prevSpan.textContent = p.text;
+
+            btn.appendChild(titleRow);
+            btn.appendChild(prevSpan);
+
+            btn.addEventListener("click", function () {
+              promptSelect.value = "__queue__";
+              customWrap.style.display = "none";
+              currentIndex = idx;
+              ui.schedule();
+            });
+
+            queueStripEl.appendChild(btn);
+          })(i);
+        }
+      }
+
+      function renderActivePassageHeader() {
+        var active = getActivePassage();
+        activePromptEl.textContent = active.text;
+        activePromptEl.setAttribute("lang", langSelect.value);
+
+        document.getElementById("badge-passage-pos").textContent =
+          promptSelect.value === "__queue__"
+            ? "Passage " + (currentIndex + 1) + " / " + queue.length
+            : "Override prompt";
+        document.getElementById("badge-lang").textContent = "lang: " + langSelect.value;
+        document.getElementById("badge-mode").textContent = "mode: " + modeSelect.value;
+        document.getElementById("badge-spacing").textContent = "spacing: " + spacingGap;
+
+        var targetBadge = document.getElementById("badge-target");
+        if (active.target) {
+          targetBadge.style.display = "inline-flex";
+          targetBadge.textContent = "target: " + active.target;
+        } else {
+          targetBadge.style.display = "none";
+        }
+
+        var ctxBadge = document.getElementById("badge-context");
+        if (active.context_type) {
+          ctxBadge.style.display = "inline-flex";
+          ctxBadge.textContent = "context: " + active.context_type;
+        } else {
+          ctxBadge.style.display = "none";
+        }
+
+        var attemptBadge = document.getElementById("badge-attempt");
+        attemptBadge.textContent =
+          "Valid: " + active.valid_count + " / " + active.min_valid + " • Attempts: " + active.attempts;
+        attemptBadge.className =
+          "badge " + (active.valid_count >= active.min_valid ? "ok" : "info");
+      }
+
       function buildDatasetObject() {
         var dims = binder.getState();
         return {
           schema_version: "1.0",
           tool: "stylus-lab/capture",
+          source_url: window.location.href,
+          passage_source: cfg.sourceKind,
           session_id: (sessionInput.value || "").trim() || "session",
+          lang: langSelect.value,
+          mode: modeSelect.value,
+          spacing: spacingGap,
           exported_at: new Date().toISOString(),
           canvas: {
             css_width: dims.width,
@@ -234,23 +675,44 @@
             maxTouchPoints: env.maxTouchPoints,
             hasGetCoalescedEvents: env.capabilities.getCoalescedEvents
           },
+          queue: queue.map(function (q, idx) {
+            return {
+              prompt_index: idx,
+              id: q.id,
+              ambiguity_id: q.ambiguity_id,
+              target: q.target,
+              text: q.text,
+              context_type: q.context_type,
+              min_valid: q.min_valid,
+              valid_count: q.valid_count,
+              attempts: q.attempts,
+              interrupted_count: q.interrupted_count,
+              skipped: q.skipped
+            };
+          }),
           strokes: strokes
         };
       }
 
       function updatePreview() {
         var ds = buildDatasetObject();
+        var last = strokes.length ? strokes[strokes.length - 1] : null;
         var summary = {
           schema_version: ds.schema_version,
+          source_url: ds.source_url,
           session_id: ds.session_id,
+          lang: ds.lang,
+          mode: ds.mode,
           counters: ds.counters,
-          last_stroke: strokes.length
+          last_stroke: last
             ? {
-                stroke_id: strokes[strokes.length - 1].stroke_id,
-                prompt: strokes[strokes.length - 1].prompt,
-                interrupted: strokes[strokes.length - 1].interrupted,
-                point_count: strokes[strokes.length - 1].points.length,
-                first_point: strokes[strokes.length - 1].points[0] || null
+                stroke_id: last.stroke_id,
+                prompt_index: last.prompt_index,
+                ambiguity_id: last.ambiguity_id,
+                context_type: last.context_type,
+                interrupted: last.interrupted,
+                point_count: last.points.length,
+                first_point: last.points[0] || null
               }
             : null
         };
@@ -266,6 +728,8 @@
           (activeStrokes.size > 0 ? "Recording…" : "Ready") +
           " • " +
           (chkPenOnly.checked ? "pen-only" : "all pointers");
+        renderActivePassageHeader();
+        renderQueueStrip();
         updatePreview();
       });
 
@@ -302,6 +766,21 @@
         ctx.restore();
       }
 
+      function findQueueTargetByIndex(promptIndex) {
+        if (typeof promptIndex === "number" && promptIndex >= 0 && promptIndex < queue.length) {
+          return queue[promptIndex];
+        }
+        return null;
+      }
+
+      function advanceIndex(step) {
+        if (!queue.length) return;
+        promptSelect.value = "__queue__";
+        customWrap.style.display = "none";
+        currentIndex = (currentIndex + step + queue.length) % queue.length;
+        ui.schedule();
+      }
+
       canvas.addEventListener("pointerdown", function (e) {
         var type = e.pointerType || "other";
         if (chkPenOnly.checked && type !== "pen") {
@@ -317,14 +796,27 @@
         var rect = canvas.getBoundingClientRect();
         var sample = StylusCore.readPointerTelemetry(e, rect, false);
         var firstPt = toPointRecord(sample, null);
+        var active = getActivePassage();
+        var pIndex = promptSelect.value === "__queue__" ? currentIndex : -1;
+
         var stroke = {
           stroke_id: nextStrokeId++,
-          prompt: getCurrentPrompt(),
+          prompt: active.text,
+          prompt_index: pIndex,
+          passage_id: active.id,
+          ambiguity_id: active.ambiguity_id,
+          target: active.target,
+          context_type: active.context_type,
           pointer_type: type,
           interrupted: false,
           started_at: new Date().toISOString(),
           points: [firstPt]
         };
+
+        if (pIndex >= 0) {
+          queue[pIndex].attempts++;
+        }
+
         strokes.push(stroke);
         activeStrokes.set(e.pointerId, stroke);
         totalPoints++;
@@ -360,7 +852,12 @@
       });
 
       canvas.addEventListener("pointerup", function (e) {
-        if (activeStrokes.has(e.pointerId)) {
+        var stroke = activeStrokes.get(e.pointerId);
+        if (stroke) {
+          var q = findQueueTargetByIndex(stroke.prompt_index);
+          if (q && !stroke.interrupted) {
+            q.valid_count++;
+          }
           activeStrokes.delete(e.pointerId);
           ui.schedule();
         }
@@ -371,6 +868,10 @@
         if (stroke) {
           stroke.interrupted = true;
           interruptedCount++;
+          var q = findQueueTargetByIndex(stroke.prompt_index);
+          if (q) {
+            q.interrupted_count++;
+          }
           activeStrokes.delete(e.pointerId);
           redrawAll();
           ui.schedule();
@@ -378,13 +879,37 @@
         }
       });
 
+      document.getElementById("btn-prev").addEventListener("click", function () {
+        advanceIndex(-1);
+      });
+
+      document.getElementById("btn-next").addEventListener("click", function () {
+        advanceIndex(1);
+      });
+
+      document.getElementById("btn-skip").addEventListener("click", function () {
+        if (promptSelect.value === "__queue__" && queue[currentIndex]) {
+          queue[currentIndex].skipped = true;
+        }
+        advanceIndex(1);
+        setToast("Skipped passage");
+      });
+
       promptSelect.addEventListener("change", function () {
         customWrap.style.display = promptSelect.value === "__custom__" ? "inline-flex" : "none";
-        activePromptEl.textContent = getCurrentPrompt();
+        ui.schedule();
       });
 
       customInput.addEventListener("input", function () {
-        activePromptEl.textContent = getCurrentPrompt();
+        ui.schedule();
+      });
+
+      langSelect.addEventListener("change", function () {
+        ui.schedule();
+      });
+
+      modeSelect.addEventListener("change", function () {
+        ui.schedule();
       });
 
       chkGuides.addEventListener("change", function () {
@@ -400,6 +925,15 @@
         if (!strokes.length) return;
         var removed = strokes.pop();
         totalPoints -= removed.points.length;
+        var q = findQueueTargetByIndex(removed.prompt_index);
+        if (q) {
+          q.attempts = Math.max(0, q.attempts - 1);
+          if (removed.interrupted) {
+            q.interrupted_count = Math.max(0, q.interrupted_count - 1);
+          } else {
+            q.valid_count = Math.max(0, q.valid_count - 1);
+          }
+        }
         if (removed.interrupted) interruptedCount = Math.max(0, interruptedCount - 1);
         activeStrokes.clear();
         redrawAll();
@@ -414,9 +948,42 @@
         rejectedTouch = 0;
         rejectedMouse = 0;
         interruptedCount = 0;
+        for (var i = 0; i < queue.length; i++) {
+          queue[i].attempts = 0;
+          queue[i].valid_count = 0;
+          queue[i].interrupted_count = 0;
+          queue[i].skipped = false;
+        }
         redrawAll();
         ui.schedule();
         setToast("Pad cleared");
+      });
+
+      function sendDatasetToHost(dataset) {
+        var targetOrigin = window.location.origin && window.location.origin !== "null"
+          ? window.location.origin
+          : "*";
+        var sent = false;
+        var payload = { type: "stylus-lab:dataset", payload: dataset };
+        try {
+          if (window.parent && window.parent !== window) {
+            window.parent.postMessage(payload, targetOrigin);
+            sent = true;
+          }
+        } catch (_) {}
+        try {
+          if (window.opener && !window.opener.closed) {
+            window.opener.postMessage(payload, targetOrigin);
+            sent = true;
+          }
+        } catch (_) {}
+        return sent;
+      }
+
+      btnSendParent.addEventListener("click", function () {
+        var ok = sendDatasetToHost(buildDatasetObject());
+        if (ok) setToast("Sent dataset to launcher via postMessage");
+        else setToast("No host window reachable — use Copy/Download JSON", true);
       });
 
       document.getElementById("btn-copy-json").addEventListener("click", function () {
@@ -430,15 +997,16 @@
       document.getElementById("btn-download-json").addEventListener("click", function () {
         var ds = buildDatasetObject();
         var safeSession = ds.session_id.replace(/[^a-zA-Z0-9_-]+/g, "-");
-        var fname = "stylus-capture-" + safeSession + ".json";
+        var fname = "stylus-capture-" + ds.lang + "-" + safeSession + ".json";
         StylusCore.downloadText(fname, JSON.stringify(ds, null, 2), "application/json;charset=utf-8");
+        sendDatasetToHost(ds);
         setToast("Downloaded " + fname);
       });
 
-      activePromptEl.textContent = getCurrentPrompt();
+      renderActivePassageHeader();
+      renderQueueStrip();
       updatePreview();
     })();
   </script>
 </body>
 </html>
-
