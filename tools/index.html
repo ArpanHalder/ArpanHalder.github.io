@@ -1,0 +1,619 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Tools — Arpan Halder</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --bg-elevated: #111827;
+      --surface: #151e2f;
+      --surface-2: #1c273c;
+      --border: #2a364d;
+      --border-strong: #3b4b6b;
+      --text: #e6edf7;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --ok: #34d399;
+      --ok-soft: rgba(52, 211, 153, 0.14);
+      --warn: #fbbf24;
+      --warn-soft: rgba(251, 191, 36, 0.14);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --radius: 12px;
+      --radius-sm: 8px;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 15px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
+    code {
+      font-family: var(--mono);
+      background: var(--surface-2);
+      padding: 0.12em 0.4em;
+      border-radius: 5px;
+      font-size: 0.88em;
+      color: #cbd5e1;
+    }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 24px 18px 44px;
+    }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 16px;
+      margin-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+    }
+
+    .brand .subtitle {
+      margin: 2px 0 0;
+      font-size: 13.5px;
+      color: var(--text-muted);
+    }
+
+    .topbar-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .pill-link {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      transition: border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .pill-link:hover {
+      text-decoration: none;
+      color: var(--text);
+      border-color: var(--accent);
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .search-input {
+      background: var(--bg-elevated);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 8px 12px;
+      font-size: 14px;
+      font-family: var(--sans);
+      min-width: 240px;
+      flex: 1;
+      max-width: 380px;
+    }
+
+    .search-input:focus {
+      outline: 2px solid var(--accent-soft);
+      border-color: var(--accent);
+    }
+
+    .tag-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .tag-btn {
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+    }
+
+    .tag-btn:hover {
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+
+    .tag-btn.active {
+      color: var(--accent);
+      background: var(--accent-soft);
+      border-color: rgba(56, 189, 248, 0.4);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 16px;
+      transition: border-color 0.15s ease, transform 0.15s ease;
+    }
+
+    .card:hover {
+      border-color: var(--accent);
+      transform: translateY(-1px);
+    }
+
+    .card-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .card-path {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--accent);
+    }
+
+    .card h2 {
+      margin: 6px 0 8px;
+      font-size: 18px;
+      font-weight: 650;
+    }
+
+    .card p {
+      margin: 0 0 12px;
+      color: var(--text-muted);
+      font-size: 13.5px;
+    }
+
+    .status {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .status.active {
+      color: var(--ok);
+      background: var(--ok-soft);
+      border-color: rgba(52, 211, 153, 0.35);
+    }
+
+    .status.beta {
+      color: var(--warn);
+      background: var(--warn-soft);
+      border-color: rgba(251, 191, 36, 0.35);
+    }
+
+    .tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+
+    .tag {
+      font-size: 11.5px;
+      font-family: var(--mono);
+      color: var(--text-muted);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px 7px;
+    }
+
+    .sublinks {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 9px 14px;
+      border-radius: var(--radius-sm);
+      background: #0284c7;
+      border: 1px solid #38bdf8;
+      color: #fff;
+      font-size: 13.5px;
+      font-weight: 600;
+      transition: background 0.12s ease;
+    }
+
+    .btn-primary:hover {
+      background: #0369a1;
+      text-decoration: none;
+    }
+
+    .quick-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .quick-links a {
+      padding: 5px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 500;
+      transition: border-color 0.12s ease, color 0.12s ease;
+    }
+
+    .quick-links a:hover {
+      text-decoration: none;
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .empty-state {
+      grid-column: 1 / -1;
+      text-align: center;
+      padding: 36px 18px;
+      background: var(--surface);
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius);
+      color: var(--text-muted);
+    }
+
+    .how-to {
+      margin-top: 22px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+    }
+
+    .how-to h3 {
+      margin: 0 0 6px;
+      font-size: 14.5px;
+    }
+
+    .how-to p {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--text-muted);
+    }
+
+    .footer {
+      margin-top: 26px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--text-muted);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    @media (max-width: 600px) {
+      .container {
+        padding: 16px 12px 32px;
+      }
+
+      .search-input {
+        max-width: none;
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <h1>Tools Directory</h1>
+        <p class="subtitle">Central launcher for standalone browser utilities under <code>tools/</code></p>
+      </div>
+      <div class="topbar-links">
+        <span class="pill-link" id="tool-count">0 tools</span>
+        <a class="pill-link" href="../">← Main Site</a>
+      </div>
+    </header>
+
+    <section class="controls" aria-label="Filter tools">
+      <input
+        type="search"
+        id="search-input"
+        class="search-input"
+        placeholder="Search tools, pages, or tags…"
+        aria-label="Search tools"
+      />
+      <div class="tag-bar" id="tag-bar" role="group" aria-label="Filter by tag"></div>
+    </section>
+
+    <main class="grid" id="tools-grid" aria-live="polite"></main>
+
+    <section class="how-to">
+      <h3>Adding a new tool subfolder</h3>
+      <p>
+        Create a new folder under <code>tools/&lt;tool-name&gt;/</code> with an <code>index.html</code>,
+        then append one entry to the <code>TOOLS</code> array inside <code>tools/index.html</code>.
+        All paths stay relative (<code>./&lt;tool-name&gt;/</code>), so everything works identically on
+        GitHub Pages and local static servers.
+      </p>
+    </section>
+
+    <footer class="footer">
+      <span>Zero-build static launcher • relative paths only</span>
+      <span id="context-info"></span>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      /* Add future tool subfolders here. Keep all href values relative (./folder/...). */
+      var TOOLS = [
+        {
+          id: "stylus-lab",
+          title: "Stylus Lab",
+          folder: "./stylus-lab/",
+          entry: "./stylus-lab/index.html",
+          status: "Active",
+          description:
+            "Zero-build pointer telemetry diagnostics, pen-only palm-rejection testing, and handwriting stroke-trajectory capture for Xiaomi Pad 7 + Focus Pen.",
+          tags: ["stylus", "diagnostics", "canvas", "capture"],
+          links: [
+            { label: "Sanity Check", href: "./stylus-lab/sanity.html" },
+            { label: "Diagnostic", href: "./stylus-lab/diagnostic.html" },
+            { label: "Capture", href: "./stylus-lab/capture.html" },
+            { label: "README", href: "./stylus-lab/README.md" }
+          ]
+        }
+        /* Example template for future folders:
+        {
+          id: "my-next-tool",
+          title: "My Next Tool",
+          folder: "./my-next-tool/",
+          entry: "./my-next-tool/index.html",
+          status: "Beta",
+          description: "Short description of what this tool does.",
+          tags: ["utility"],
+          links: [
+            { label: "Page 2", href: "./my-next-tool/page2.html" }
+          ]
+        }
+        */
+      ];
+
+      var gridEl = document.getElementById("tools-grid");
+      var tagBarEl = document.getElementById("tag-bar");
+      var searchInput = document.getElementById("search-input");
+      var countEl = document.getElementById("tool-count");
+      var contextEl = document.getElementById("context-info");
+
+      var activeTag = "all";
+
+      function escapeHtml(str) {
+        return String(str == null ? "" : str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function getAllTags() {
+        var seen = new Set();
+        var list = [];
+        for (var i = 0; i < TOOLS.length; i++) {
+          var tags = TOOLS[i].tags || [];
+          for (var j = 0; j < tags.length; j++) {
+            if (!seen.has(tags[j])) {
+              seen.add(tags[j]);
+              list.push(tags[j]);
+            }
+          }
+        }
+        return list.sort();
+      }
+
+      function renderTags() {
+        var tags = ["all"].concat(getAllTags());
+        tagBarEl.innerHTML = tags
+          .map(function (t) {
+            var cls = t === activeTag ? "tag-btn active" : "tag-btn";
+            return (
+              '<button type="button" class="' +
+              cls +
+              '" data-tag="' +
+              escapeHtml(t) +
+              '">' +
+              escapeHtml(t === "all" ? "All" : t) +
+              "</button>"
+            );
+          })
+          .join("");
+      }
+
+      function matchesTool(tool, query) {
+        if (activeTag !== "all" && (tool.tags || []).indexOf(activeTag) === -1) {
+          return false;
+        }
+        if (!query) return true;
+        var haystack = [
+          tool.title,
+          tool.folder,
+          tool.description,
+          (tool.tags || []).join(" "),
+          (tool.links || [])
+            .map(function (l) {
+              return l.label + " " + l.href;
+            })
+            .join(" ")
+        ]
+          .join(" ")
+          .toLowerCase();
+        return haystack.indexOf(query) !== -1;
+      }
+
+      function statusClass(status) {
+        var s = String(status || "").toLowerCase();
+        if (s === "active") return "status active";
+        if (s === "beta") return "status beta";
+        return "status";
+      }
+
+      function renderGrid() {
+        var query = (searchInput.value || "").trim().toLowerCase();
+        var filtered = TOOLS.filter(function (tool) {
+          return matchesTool(tool, query);
+        });
+
+        countEl.textContent =
+          filtered.length +
+          " of " +
+          TOOLS.length +
+          (TOOLS.length === 1 ? " tool" : " tools");
+
+        if (!filtered.length) {
+          gridEl.innerHTML =
+            '<div class="empty-state">No tools match your current filter. Try clearing the search box or switching to <strong>All</strong>.</div>';
+          return;
+        }
+
+        gridEl.innerHTML = filtered
+          .map(function (tool) {
+            var tagsHtml = (tool.tags || [])
+              .map(function (tag) {
+                return '<span class="tag">' + escapeHtml(tag) + "</span>";
+              })
+              .join("");
+
+            var linksHtml = (tool.links || [])
+              .map(function (link) {
+                return (
+                  '<a href="' +
+                  escapeHtml(link.href) +
+                  '">' +
+                  escapeHtml(link.label) +
+                  "</a>"
+                );
+              })
+              .join("");
+
+            return (
+              '<article class="card">' +
+              "<div>" +
+              '<div class="card-header">' +
+              '<span class="card-path">' +
+              escapeHtml(tool.folder) +
+              "</span>" +
+              '<span class="' +
+              statusClass(tool.status) +
+              '">' +
+              escapeHtml(tool.status || "Tool") +
+              "</span>" +
+              "</div>" +
+              "<h2>" +
+              escapeHtml(tool.title) +
+              "</h2>" +
+              "<p>" +
+              escapeHtml(tool.description) +
+              "</p>" +
+              (tagsHtml ? '<div class="tags">' + tagsHtml + "</div>" : "") +
+              "</div>" +
+              '<div class="sublinks">' +
+              '<a class="btn-primary" href="' +
+              escapeHtml(tool.entry || tool.folder) +
+              '">Open ' +
+              escapeHtml(tool.title) +
+              " Hub</a>" +
+              (linksHtml ? '<div class="quick-links">' + linksHtml + "</div>" : "") +
+              "</div>" +
+              "</article>"
+            );
+          })
+          .join("");
+      }
+
+      tagBarEl.addEventListener("click", function (e) {
+        var btn = e.target.closest("button[data-tag]");
+        if (!btn) return;
+        activeTag = btn.getAttribute("data-tag") || "all";
+        renderTags();
+        renderGrid();
+      });
+
+      searchInput.addEventListener("input", renderGrid);
+
+      contextEl.textContent =
+        "protocol: " +
+        (window.location.protocol || "unknown") +
+        " • secure: " +
+        String(Boolean(window.isSecureContext));
+
+      renderTags();
+      renderGrid();
+    })();
+  </script>
+</body>
+</html>
+

@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Stylus Lab — Xiaomi Pad 7 &amp; Focus Pen Diagnostics</title>
+  <link rel="stylesheet" href="./assets/style.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <h1>Stylus Lab</h1>
+        <p class="subtitle">Zero-build pointer diagnostics, palm-rejection testing &amp; stroke capture</p>
+      </div>
+      <nav class="nav" aria-label="Stylus Lab tools">
+        <a href="./index.html" class="active">Hub</a>
+        <a href="./sanity.html">Sanity Check</a>
+        <a href="./diagnostic.html">Diagnostic</a>
+        <a href="./capture.html">Capture</a>
+      </nav>
+    </header>
+
+    <section class="card mb-12" aria-label="Current context status">
+      <h2>Current Browser Context</h2>
+      <div class="badge-row mt-12" id="context-badges">
+        <span class="badge" id="badge-secure">Checking secure context…</span>
+        <span class="badge" id="badge-protocol">protocol: …</span>
+        <span class="badge" id="badge-pe">PointerEvent: …</span>
+        <span class="badge" id="badge-touch">maxTouchPoints: …</span>
+      </div>
+      <p class="mt-12 mono" id="context-href" style="font-size:12px;word-break:break-all;margin-bottom:0;"></p>
+    </section>
+
+    <section class="grid grid-3 mb-12" aria-label="Tools">
+      <article class="card tool-card">
+        <div>
+          <div class="tool-meta">./sanity.html</div>
+          <h2 class="mt-12">1. Sanity Check</h2>
+          <p>
+            Minimal canvas test for desktop mouse, trackpad, touch, and stylus. Counts
+            <code>pointerdown</code>, <code>move</code>, <code>up</code>, and <code>cancel</code>
+            by <code>pen</code> / <code>touch</code> / <code>mouse</code> with a single clear button.
+          </p>
+        </div>
+        <a class="btn primary" href="./sanity.html">Open Sanity Check</a>
+      </article>
+
+      <article class="card tool-card">
+        <div>
+          <div class="tool-meta">./diagnostic.html</div>
+          <h2 class="mt-12">2. Hardware Diagnostic</h2>
+          <p>
+            Full environment probe, toggleable <strong>Pen-only gate</strong>, palm-rejection and
+            <code>pointercancel</code> counters, pressure/tilt/altitude/azimuth/twist telemetry,
+            coalesced Hz estimate, and copyable/downloadable JSON verdict report.
+          </p>
+        </div>
+        <a class="btn primary" href="./diagnostic.html">Open Diagnostic</a>
+      </article>
+
+      <article class="card tool-card">
+        <div>
+          <div class="tool-meta">./capture.html</div>
+          <h2 class="mt-12">3. Stroke Capture</h2>
+          <p>
+            Handwriting trajectory recorder with prompt selector, custom text, session ID,
+            baseline guide toggle, undo/clear, <code>pointercancel</code> interruption flags,
+            and <code>schema_version: "1.0"</code> JSON dataset export.
+          </p>
+        </div>
+        <a class="btn primary" href="./capture.html">Open Capture</a>
+      </article>
+    </section>
+
+    <section class="card">
+      <h2>Recommended Test Sequence (A/B Verification)</h2>
+      <ol class="checklist">
+        <li>
+          <span class="step-num">1</span>
+          <div>
+            <strong>Desktop Mouse / Trackpad Sanity</strong> — Open <a href="./sanity.html"><code>sanity.html</code></a>
+            on desktop and draw a few strokes. Confirm <code>mouse</code> counters rise and ink follows the cursor with zero console errors.
+          </div>
+        </li>
+        <li>
+          <span class="step-num">2</span>
+          <div>
+            <strong>Chrome HTTPS on Xiaomi Pad 7</strong> — Open <a href="./diagnostic.html"><code>diagnostic.html</code></a>
+            over <code>https://arpanhalder.github.io/stylus-lab/</code>. Confirm <code>isSecureContext: true</code>, test Focus Pen pressure &amp; tilt, enable the <strong>Pen-only gate</strong>, rest your palm, and export the JSON report.
+          </div>
+        </li>
+        <li>
+          <span class="step-num">3</span>
+          <div>
+            <strong>Localhost / Embedded Preview Check</strong> — Compare the same <code>diagnostic.html</code>
+            run inside a local static server (<code>python3 -m http.server</code>) or WebView preview. Note any differences in <code>isSecureContext</code>, <code>getCoalescedEvents</code>, or <code>pointercancel</code> behavior.
+          </div>
+        </li>
+        <li>
+          <span class="step-num">4</span>
+          <div>
+            <strong>Dataset Recording</strong> — Move to <a href="./capture.html"><code>capture.html</code></a>
+            to record clean handwriting prompts with the Pen-only gate enabled and download the structured JSON file.
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    <footer class="footer">
+      <span>All data stays in browser memory unless you explicitly download or copy it.</span>
+      <a href="../">← Back to Tools</a>
+    </footer>
+  </div>
+
+  <script src="./assets/pointer-core.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      StylusCore.installGlobalErrorBanner();
+      var env = StylusCore.probeEnvironment();
+
+      var secureEl = document.getElementById("badge-secure");
+      secureEl.textContent = "isSecureContext: " + String(env.isSecureContext);
+      secureEl.className = "badge " + (env.isSecureContext ? "ok" : "warn");
+
+      var protoEl = document.getElementById("badge-protocol");
+      protoEl.textContent = "protocol: " + (env.protocol || "unknown");
+      protoEl.className = "badge " + (env.protocol === "https:" ? "ok" : "info");
+
+      var peEl = document.getElementById("badge-pe");
+      peEl.textContent = "PointerEvent: " + (env.capabilities.PointerEvent ? "yes" : "no");
+      peEl.className = "badge " + (env.capabilities.PointerEvent ? "ok" : "err");
+
+      var touchEl = document.getElementById("badge-touch");
+      touchEl.textContent = "maxTouchPoints: " + String(env.maxTouchPoints);
+      touchEl.className = "badge info";
+
+      document.getElementById("context-href").textContent = env.href || "(location unavailable)";
+    })();
+  </script>
+</body>
+</html>
+

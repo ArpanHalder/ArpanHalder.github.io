@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Sanity Check — Stylus Lab</title>
+  <link rel="stylesheet" href="./assets/style.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <h1>Sanity Check</h1>
+        <p class="subtitle">Minimal canvas drawing &amp; pointer event counter (pen / touch / mouse)</p>
+      </div>
+      <nav class="nav" aria-label="Stylus Lab tools">
+        <a href="./index.html">Hub</a>
+        <a href="./sanity.html" class="active">Sanity Check</a>
+        <a href="./diagnostic.html">Diagnostic</a>
+        <a href="./capture.html">Capture</a>
+      </nav>
+    </header>
+
+    <div class="toolbar">
+      <button type="button" id="btn-clear" class="danger">Clear Canvas</button>
+      <span class="badge pen">pen = violet</span>
+      <span class="badge ok">touch = green</span>
+      <span class="badge info">mouse = cyan</span>
+      <span class="muted mono" id="last-event" style="margin-left:auto;font-size:12px;">Waiting for pointer input…</span>
+    </div>
+
+    <div class="stats-grid" aria-label="Pointer counters">
+      <div class="stat">
+        <div class="label">pointerdown</div>
+        <div class="value" id="cnt-down">0</div>
+      </div>
+      <div class="stat">
+        <div class="label">pointermove</div>
+        <div class="value" id="cnt-move">0</div>
+      </div>
+      <div class="stat">
+        <div class="label">pointerup</div>
+        <div class="value" id="cnt-up">0</div>
+      </div>
+      <div class="stat">
+        <div class="label">pointercancel</div>
+        <div class="value warn" id="cnt-cancel">0</div>
+      </div>
+      <div class="stat">
+        <div class="label">pen events</div>
+        <div class="value pen" id="cnt-pen">0</div>
+      </div>
+      <div class="stat">
+        <div class="label">touch events</div>
+        <div class="value ok" id="cnt-touch">0</div>
+      </div>
+      <div class="stat">
+        <div class="label">mouse events</div>
+        <div class="value" id="cnt-mouse" style="color:var(--accent);">0</div>
+      </div>
+    </div>
+
+    <div class="pad-wrap tall">
+      <div class="pad-watermark">Draw here with mouse, finger, or Focus Pen</div>
+      <canvas id="sanity-canvas" aria-label="Sanity check drawing canvas"></canvas>
+      <div class="pad-status" id="canvas-size">0 × 0 @ 1x</div>
+    </div>
+
+    <footer class="footer">
+      <span>Color indicates <code>e.pointerType</code>. No filtering or capture logic applied.</span>
+      <a href="./index.html">← Back to Hub</a>
+    </footer>
+  </div>
+
+  <script src="./assets/pointer-core.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      StylusCore.installGlobalErrorBanner();
+
+      var canvas = document.getElementById("sanity-canvas");
+      var ctx = canvas.getContext("2d");
+      var sizeEl = document.getElementById("canvas-size");
+      var lastEl = document.getElementById("last-event");
+
+      var counts = {
+        down: 0,
+        move: 0,
+        up: 0,
+        cancel: 0,
+        pen: 0,
+        touch: 0,
+        mouse: 0,
+        other: 0
+      };
+      var lastLabel = "Waiting for pointer input…";
+
+      var strokes = [];
+      var activePointers = new Map();
+
+      var COLORS = {
+        pen: "#a78bfa",
+        touch: "#34d399",
+        mouse: "#38bdf8",
+        other: "#fbbf24"
+      };
+
+      function getColor(type) {
+        return COLORS[type] || COLORS.other;
+      }
+
+      function redrawAll(dims) {
+        var d = dims || (binder ? binder.getState() : null);
+        if (!d || d.width <= 0 || d.height <= 0) return;
+        ctx.clearRect(0, 0, d.width, d.height);
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        for (var i = 0; i < strokes.length; i++) {
+          var s = strokes[i];
+          if (!s.points.length) continue;
+          ctx.strokeStyle = getColor(s.type);
+          ctx.lineWidth = s.type === "pen" ? 2.6 : 3;
+          ctx.beginPath();
+          ctx.moveTo(s.points[0].x, s.points[0].y);
+          if (s.points.length === 1) {
+            ctx.lineTo(s.points[0].x + 0.1, s.points[0].y + 0.1);
+          } else {
+            for (var j = 1; j < s.points.length; j++) {
+              ctx.lineTo(s.points[j].x, s.points[j].y);
+            }
+          }
+          ctx.stroke();
+        }
+      }
+
+      var binder = StylusCore.bindResponsiveCanvas(canvas, function (dims) {
+        sizeEl.textContent = dims.width + " × " + dims.height + " @ " + dims.dpr + "x";
+        redrawAll(dims);
+      });
+
+      var ui = StylusCore.createRafScheduler(function () {
+        document.getElementById("cnt-down").textContent = String(counts.down);
+        document.getElementById("cnt-move").textContent = String(counts.move);
+        document.getElementById("cnt-up").textContent = String(counts.up);
+        document.getElementById("cnt-cancel").textContent = String(counts.cancel);
+        document.getElementById("cnt-pen").textContent = String(counts.pen);
+        document.getElementById("cnt-touch").textContent = String(counts.touch);
+        document.getElementById("cnt-mouse").textContent = String(counts.mouse);
+        lastEl.textContent = lastLabel;
+      });
+
+      function countType(type) {
+        if (type === "pen") counts.pen++;
+        else if (type === "touch") counts.touch++;
+        else if (type === "mouse") counts.mouse++;
+        else counts.other++;
+      }
+
+      function drawSegment(type, p0, p1) {
+        ctx.save();
+        ctx.strokeStyle = getColor(type);
+        ctx.lineWidth = type === "pen" ? 2.6 : 3;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      canvas.addEventListener("pointerdown", function (e) {
+        counts.down++;
+        countType(e.pointerType);
+        try {
+          canvas.setPointerCapture(e.pointerId);
+        } catch (_) {
+          // Ignore if browser refuses capture for this event.
+        }
+        var rect = canvas.getBoundingClientRect();
+        var pt = StylusCore.getCanvasLocalPoint(e, rect);
+        var stroke = { type: e.pointerType || "other", points: [pt] };
+        strokes.push(stroke);
+        activePointers.set(e.pointerId, stroke);
+        drawSegment(stroke.type, pt, { x: pt.x + 0.1, y: pt.y + 0.1 });
+        lastLabel = "down • " + stroke.type + " • p=" + (typeof e.pressure === "number" ? e.pressure.toFixed(2) : "n/a");
+        ui.schedule();
+      });
+
+      canvas.addEventListener("pointermove", function (e) {
+        counts.move++;
+        countType(e.pointerType);
+        var stroke = activePointers.get(e.pointerId);
+        if (!stroke) {
+          lastLabel = "hover • " + (e.pointerType || "other");
+          ui.schedule();
+          return;
+        }
+        var rect = canvas.getBoundingClientRect();
+        var pt = StylusCore.getCanvasLocalPoint(e, rect);
+        var prev = stroke.points[stroke.points.length - 1];
+        stroke.points.push(pt);
+        drawSegment(stroke.type, prev, pt);
+        lastLabel = "move • " + stroke.type + " • p=" + (typeof e.pressure === "number" ? e.pressure.toFixed(2) : "n/a");
+        ui.schedule();
+      });
+
+      function endPointer(e, kind) {
+        if (kind === "up") counts.up++;
+        else counts.cancel++;
+        countType(e.pointerType);
+        activePointers.delete(e.pointerId);
+        lastLabel = kind + " • " + (e.pointerType || "other");
+        ui.schedule();
+      }
+
+      canvas.addEventListener("pointerup", function (e) {
+        endPointer(e, "up");
+      });
+
+      canvas.addEventListener("pointercancel", function (e) {
+        endPointer(e, "cancel");
+      });
+
+      document.getElementById("btn-clear").addEventListener("click", function () {
+        strokes.length = 0;
+        activePointers.clear();
+        counts.down = counts.move = counts.up = counts.cancel = 0;
+        counts.pen = counts.touch = counts.mouse = counts.other = 0;
+        lastLabel = "Cleared";
+        redrawAll();
+        ui.schedule();
+      });
+    })();
+  </script>
+</body>
+</html>
+

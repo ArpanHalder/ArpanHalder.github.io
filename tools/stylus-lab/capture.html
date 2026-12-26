@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Stroke Capture — Stylus Lab</title>
+  <link rel="stylesheet" href="./assets/style.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <h1>Stroke Capture</h1>
+        <p class="subtitle">Time-indexed trajectory recorder for handwriting cloning (<code>schema_version: "1.0"</code>)</p>
+      </div>
+      <nav class="nav" aria-label="Stylus Lab tools">
+        <a href="./index.html">Hub</a>
+        <a href="./sanity.html">Sanity Check</a>
+        <a href="./diagnostic.html">Diagnostic</a>
+        <a href="./capture.html" class="active">Capture</a>
+      </nav>
+    </header>
+
+    <div class="toolbar">
+      <label class="field-label">
+        Session ID
+        <input type="text" id="input-session-id" />
+      </label>
+
+      <label class="field-label" style="min-width:220px;">
+        Prompt preset
+        <select id="select-prompt">
+          <option value="the quick brown fox jumps over the lazy dog">the quick brown fox jumps over the lazy dog</option>
+          <option value="hello world, 1234567890">hello world, 1234567890</option>
+          <option value="Arpan Halder — Xiaomi Pad 7">Arpan Halder — Xiaomi Pad 7</option>
+          <option value="Sphinx of black quartz, judge my vow.">Sphinx of black quartz, judge my vow.</option>
+          <option value="a e i o u   g j p q y   b d f h k l t">a e i o u   g j p q y   b d f h k l t</option>
+          <option value="A B C D E F G H I J K L M">A B C D E F G H I J K L M</option>
+          <option value="N O P Q R S T U V W X Y Z">N O P Q R S T U V W X Y Z</option>
+          <option value="0 1 2 3 4 5 6 7 8 9  + - = / . , ! ?">0 1 2 3 4 5 6 7 8 9  + - = / . , ! ?</option>
+          <option value="__custom__">Custom prompt…</option>
+        </select>
+      </label>
+
+      <label class="field-label" id="custom-prompt-wrap" style="display:none;min-width:220px;">
+        Custom prompt
+        <input type="text" id="input-custom-prompt" placeholder="Type phrase to capture…" />
+      </label>
+
+      <label class="toggle">
+        <input type="checkbox" id="chk-guides" checked />
+        <span>Guide lines</span>
+      </label>
+
+      <label class="toggle">
+        <input type="checkbox" id="chk-pen-only" checked />
+        <span>Pen-only gate</span>
+      </label>
+    </div>
+
+    <div class="toolbar">
+      <button type="button" id="btn-undo">Undo Last Stroke</button>
+      <button type="button" id="btn-clear" class="danger">Clear Pad</button>
+      <button type="button" id="btn-copy-json">Copy JSON</button>
+      <button type="button" id="btn-download-json" class="primary">Download Dataset JSON</button>
+      <span class="toast" id="action-toast" aria-live="polite"></span>
+    </div>
+
+    <div class="prompt-display">
+      <div>
+        <div class="muted" style="font-size:11px;text-transform:uppercase;letter-spacing:0.05em;">Active Prompt</div>
+        <div class="prompt-text" id="active-prompt-text">the quick brown fox jumps over the lazy dog</div>
+      </div>
+      <div class="badge-row">
+        <span class="badge pen" id="badge-strokes">Strokes: 0</span>
+        <span class="badge info" id="badge-points">Points: 0</span>
+        <span class="badge warn" id="badge-rejected">Rejected touch: 0</span>
+        <span class="badge err" id="badge-interrupted">Interrupted: 0</span>
+      </div>
+    </div>
+
+    <div class="pad-wrap tall">
+      <div class="guide-overlay visible" id="guide-overlay" aria-hidden="true">
+        <div class="guide-line" style="top:22%;"></div>
+        <div class="guide-line" style="top:42%;"></div>
+        <div class="guide-line baseline" style="top:64%;"></div>
+        <div class="guide-line" style="top:84%;"></div>
+      </div>
+      <div class="pad-watermark">Write naturally along the baseline</div>
+      <canvas id="capture-canvas" aria-label="Handwriting capture canvas"></canvas>
+      <div class="pad-status" id="capture-status">Ready • pen-only</div>
+    </div>
+
+    <section class="card mt-12">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+        <h2 style="margin:0;">Latest Dataset Preview</h2>
+        <span class="muted mono" style="font-size:12px;">In-memory only • download to save permanently</span>
+      </div>
+      <pre class="report-box" id="dataset-preview" style="max-height:220px;"></pre>
+    </section>
+
+    <footer class="footer">
+      <span>Each point records <code>t</code> (<code>performance.now()</code>), <code>x</code>, <code>y</code>, <code>dx</code>, <code>dy</code>, <code>p</code>, <code>tx</code>, <code>ty</code>, <code>alt</code>, <code>azi</code>, and <code>c</code> (coalesced).</span>
+      <a href="./index.html">← Back to Hub</a>
+    </footer>
+  </div>
+
+  <script src="./assets/pointer-core.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      StylusCore.installGlobalErrorBanner();
+
+      var env = StylusCore.probeEnvironment();
+      var canvas = document.getElementById("capture-canvas");
+      var ctx = canvas.getContext("2d");
+
+      var sessionInput = document.getElementById("input-session-id");
+      var promptSelect = document.getElementById("select-prompt");
+      var customWrap = document.getElementById("custom-prompt-wrap");
+      var customInput = document.getElementById("input-custom-prompt");
+      var activePromptEl = document.getElementById("active-prompt-text");
+      var chkGuides = document.getElementById("chk-guides");
+      var guideOverlay = document.getElementById("guide-overlay");
+      var chkPenOnly = document.getElementById("chk-pen-only");
+      var statusEl = document.getElementById("capture-status");
+      var toastEl = document.getElementById("action-toast");
+      var previewEl = document.getElementById("dataset-preview");
+
+      sessionInput.value = StylusCore.makeTimestampId("session");
+
+      var strokes = [];
+      var activeStrokes = new Map();
+      var nextStrokeId = 1;
+      var totalPoints = 0;
+      var rejectedTouch = 0;
+      var rejectedMouse = 0;
+      var interruptedCount = 0;
+
+      function getCurrentPrompt() {
+        if (promptSelect.value === "__custom__") {
+          return (customInput.value || "").trim() || "(custom)";
+        }
+        return promptSelect.value;
+      }
+
+      function setToast(msg, isErr) {
+        toastEl.textContent = msg;
+        toastEl.className = isErr ? "toast err" : "toast";
+        if (msg) {
+          clearTimeout(setToast._t);
+          setToast._t = setTimeout(function () {
+            toastEl.textContent = "";
+          }, 3200);
+        }
+      }
+
+      function strokeColor(stroke) {
+        if (stroke.interrupted) return "#f87171";
+        if (stroke.pointer_type === "pen") return "#e6edf7";
+        if (stroke.pointer_type === "touch") return "#34d399";
+        return "#38bdf8";
+      }
+
+      function drawStroke(stroke) {
+        var pts = stroke.points;
+        if (!pts.length) return;
+        ctx.save();
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.strokeStyle = strokeColor(stroke);
+        if (pts.length === 1) {
+          var p0 = pts[0];
+          ctx.lineWidth = Math.max(1.4, 1.2 + (p0.p || 0.5) * 3.8);
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p0.x + 0.1, p0.y + 0.1);
+          ctx.stroke();
+          ctx.restore();
+          return;
+        }
+        for (var i = 1; i < pts.length; i++) {
+          var prev = pts[i - 1];
+          var curr = pts[i];
+          ctx.lineWidth = Math.max(1.3, 1.1 + (curr.p || 0.5) * 3.8);
+          ctx.beginPath();
+          ctx.moveTo(prev.x, prev.y);
+          ctx.lineTo(curr.x, curr.y);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function redrawAll(dims) {
+        var d = dims || (binder ? binder.getState() : null);
+        if (!d || d.width <= 0 || d.height <= 0) return;
+        ctx.clearRect(0, 0, d.width, d.height);
+        for (var i = 0; i < strokes.length; i++) {
+          drawStroke(strokes[i]);
+        }
+      }
+
+      var binder = StylusCore.bindResponsiveCanvas(canvas, function (dims) {
+        redrawAll(dims);
+      });
+
+      function buildDatasetObject() {
+        var dims = binder.getState();
+        return {
+          schema_version: "1.0",
+          tool: "stylus-lab/capture",
+          session_id: (sessionInput.value || "").trim() || "session",
+          exported_at: new Date().toISOString(),
+          canvas: {
+            css_width: dims.width,
+            css_height: dims.height,
+            dpr: dims.dpr
+          },
+          settings: {
+            pen_only_gate: chkPenOnly.checked,
+            guide_lines: chkGuides.checked
+          },
+          counters: {
+            stroke_count: strokes.length,
+            point_count: totalPoints,
+            interrupted_strokes: interruptedCount,
+            rejected_touch: rejectedTouch,
+            rejected_mouse: rejectedMouse
+          },
+          environment: {
+            isSecureContext: env.isSecureContext,
+            protocol: env.protocol,
+            userAgent: env.userAgent,
+            maxTouchPoints: env.maxTouchPoints,
+            hasGetCoalescedEvents: env.capabilities.getCoalescedEvents
+          },
+          strokes: strokes
+        };
+      }
+
+      function updatePreview() {
+        var ds = buildDatasetObject();
+        var summary = {
+          schema_version: ds.schema_version,
+          session_id: ds.session_id,
+          counters: ds.counters,
+          last_stroke: strokes.length
+            ? {
+                stroke_id: strokes[strokes.length - 1].stroke_id,
+                prompt: strokes[strokes.length - 1].prompt,
+                interrupted: strokes[strokes.length - 1].interrupted,
+                point_count: strokes[strokes.length - 1].points.length,
+                first_point: strokes[strokes.length - 1].points[0] || null
+              }
+            : null
+        };
+        previewEl.textContent = JSON.stringify(summary, null, 2);
+      }
+
+      var ui = StylusCore.createRafScheduler(function () {
+        document.getElementById("badge-strokes").textContent = "Strokes: " + strokes.length;
+        document.getElementById("badge-points").textContent = "Points: " + totalPoints;
+        document.getElementById("badge-rejected").textContent = "Rejected touch: " + rejectedTouch;
+        document.getElementById("badge-interrupted").textContent = "Interrupted: " + interruptedCount;
+        statusEl.textContent =
+          (activeStrokes.size > 0 ? "Recording…" : "Ready") +
+          " • " +
+          (chkPenOnly.checked ? "pen-only" : "all pointers");
+        updatePreview();
+      });
+
+      function toPointRecord(sample, prev) {
+        var x = StylusCore.roundNum(sample.x, 2);
+        var y = StylusCore.roundNum(sample.y, 2);
+        var dx = prev ? StylusCore.roundNum(x - prev.x, 2) : 0;
+        var dy = prev ? StylusCore.roundNum(y - prev.y, 2) : 0;
+        return {
+          t: StylusCore.roundNum(sample.t, 2),
+          x: x,
+          y: y,
+          dx: dx,
+          dy: dy,
+          p: StylusCore.roundNum(sample.pressure, 4),
+          tx: StylusCore.roundNum(sample.tiltX, 1),
+          ty: StylusCore.roundNum(sample.tiltY, 1),
+          alt: StylusCore.roundNum(sample.altitudeAngle, 4),
+          azi: StylusCore.roundNum(sample.azimuthAngle, 4),
+          c: Boolean(sample.isCoalesced)
+        };
+      }
+
+      function drawIncremental(stroke, prev, curr) {
+        ctx.save();
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.strokeStyle = strokeColor(stroke);
+        ctx.lineWidth = Math.max(1.3, 1.1 + (curr.p || 0.5) * 3.8);
+        ctx.beginPath();
+        ctx.moveTo(prev.x, prev.y);
+        ctx.lineTo(curr.x, curr.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      canvas.addEventListener("pointerdown", function (e) {
+        var type = e.pointerType || "other";
+        if (chkPenOnly.checked && type !== "pen") {
+          if (type === "touch") rejectedTouch++;
+          else if (type === "mouse") rejectedMouse++;
+          ui.schedule();
+          return;
+        }
+        try {
+          canvas.setPointerCapture(e.pointerId);
+        } catch (_) {}
+
+        var rect = canvas.getBoundingClientRect();
+        var sample = StylusCore.readPointerTelemetry(e, rect, false);
+        var firstPt = toPointRecord(sample, null);
+        var stroke = {
+          stroke_id: nextStrokeId++,
+          prompt: getCurrentPrompt(),
+          pointer_type: type,
+          interrupted: false,
+          started_at: new Date().toISOString(),
+          points: [firstPt]
+        };
+        strokes.push(stroke);
+        activeStrokes.set(e.pointerId, stroke);
+        totalPoints++;
+        drawIncremental(stroke, firstPt, { x: firstPt.x + 0.1, y: firstPt.y + 0.1, p: firstPt.p });
+        ui.schedule();
+      });
+
+      canvas.addEventListener("pointermove", function (e) {
+        var type = e.pointerType || "other";
+        if (chkPenOnly.checked && type !== "pen") {
+          if (e.buttons > 0) {
+            if (type === "touch") rejectedTouch++;
+            else if (type === "mouse") rejectedMouse++;
+            ui.schedule();
+          }
+          return;
+        }
+        var stroke = activeStrokes.get(e.pointerId);
+        if (!stroke) return;
+
+        var rect = canvas.getBoundingClientRect();
+        var batch = StylusCore.extractCoalescedEvents(e);
+        for (var i = 0; i < batch.items.length; i++) {
+          var item = batch.items[i];
+          var sample = StylusCore.readPointerTelemetry(item.event, rect, item.isCoalesced);
+          var prev = stroke.points[stroke.points.length - 1];
+          var rec = toPointRecord(sample, prev);
+          stroke.points.push(rec);
+          totalPoints++;
+          drawIncremental(stroke, prev, rec);
+        }
+        ui.schedule();
+      });
+
+      canvas.addEventListener("pointerup", function (e) {
+        if (activeStrokes.has(e.pointerId)) {
+          activeStrokes.delete(e.pointerId);
+          ui.schedule();
+        }
+      });
+
+      canvas.addEventListener("pointercancel", function (e) {
+        var stroke = activeStrokes.get(e.pointerId);
+        if (stroke) {
+          stroke.interrupted = true;
+          interruptedCount++;
+          activeStrokes.delete(e.pointerId);
+          redrawAll();
+          ui.schedule();
+          setToast("Stroke #" + stroke.stroke_id + " flagged as interrupted (pointercancel)", true);
+        }
+      });
+
+      promptSelect.addEventListener("change", function () {
+        customWrap.style.display = promptSelect.value === "__custom__" ? "inline-flex" : "none";
+        activePromptEl.textContent = getCurrentPrompt();
+      });
+
+      customInput.addEventListener("input", function () {
+        activePromptEl.textContent = getCurrentPrompt();
+      });
+
+      chkGuides.addEventListener("change", function () {
+        guideOverlay.classList.toggle("visible", chkGuides.checked);
+      });
+
+      chkPenOnly.addEventListener("change", function () {
+        activeStrokes.clear();
+        ui.schedule();
+      });
+
+      document.getElementById("btn-undo").addEventListener("click", function () {
+        if (!strokes.length) return;
+        var removed = strokes.pop();
+        totalPoints -= removed.points.length;
+        if (removed.interrupted) interruptedCount = Math.max(0, interruptedCount - 1);
+        activeStrokes.clear();
+        redrawAll();
+        ui.schedule();
+        setToast("Undid stroke #" + removed.stroke_id);
+      });
+
+      document.getElementById("btn-clear").addEventListener("click", function () {
+        strokes.length = 0;
+        activeStrokes.clear();
+        totalPoints = 0;
+        rejectedTouch = 0;
+        rejectedMouse = 0;
+        interruptedCount = 0;
+        redrawAll();
+        ui.schedule();
+        setToast("Pad cleared");
+      });
+
+      document.getElementById("btn-copy-json").addEventListener("click", function () {
+        var json = JSON.stringify(buildDatasetObject(), null, 2);
+        StylusCore.copyText(json).then(function (res) {
+          if (res.ok) setToast("Copied dataset JSON (" + res.method + ")");
+          else setToast("Copy blocked — use Download Dataset JSON", true);
+        });
+      });
+
+      document.getElementById("btn-download-json").addEventListener("click", function () {
+        var ds = buildDatasetObject();
+        var safeSession = ds.session_id.replace(/[^a-zA-Z0-9_-]+/g, "-");
+        var fname = "stylus-capture-" + safeSession + ".json";
+        StylusCore.downloadText(fname, JSON.stringify(ds, null, 2), "application/json;charset=utf-8");
+        setToast("Downloaded " + fname);
+      });
+
+      activePromptEl.textContent = getCurrentPrompt();
+      updatePreview();
+    })();
+  </script>
+</body>
+</html>
+

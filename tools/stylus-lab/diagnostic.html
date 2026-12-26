@@ -1,0 +1,647 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Hardware Diagnostic — Stylus Lab</title>
+  <link rel="stylesheet" href="./assets/style.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <h1>Hardware Diagnostic</h1>
+        <p class="subtitle">Environment probe, Pen-only palm rejection &amp; Focus Pen telemetry</p>
+      </div>
+      <nav class="nav" aria-label="Stylus Lab tools">
+        <a href="./index.html">Hub</a>
+        <a href="./sanity.html">Sanity Check</a>
+        <a href="./diagnostic.html" class="active">Diagnostic</a>
+        <a href="./capture.html">Capture</a>
+      </nav>
+    </header>
+
+    <div class="toolbar">
+      <label class="toggle" title="Ignore non-pen events on the drawing pad and count them as rejected">
+        <input type="checkbox" id="chk-pen-only" checked />
+        <span>Pen-only gate (<code>e.pointerType === 'pen'</code>)</span>
+      </label>
+      <button type="button" id="btn-reset" class="danger">Reset Telemetry &amp; Pad</button>
+      <button type="button" id="btn-refresh-report" class="primary">Generate Report</button>
+      <button type="button" id="btn-copy-report">Copy JSON</button>
+      <button type="button" id="btn-download-report">Download JSON</button>
+      <span class="toast" id="action-toast" aria-live="polite"></span>
+    </div>
+
+    <div class="stats-grid" aria-label="Live telemetry summary">
+      <div class="stat">
+        <div class="label">Accepted Samples</div>
+        <div class="value pen" id="st-accepted">0</div>
+      </div>
+      <div class="stat">
+        <div class="label">Rejected Touch</div>
+        <div class="value warn" id="st-rej-touch">0</div>
+      </div>
+      <div class="stat">
+        <div class="label">Rejected Mouse</div>
+        <div class="value" id="st-rej-mouse">0</div>
+      </div>
+      <div class="stat">
+        <div class="label">pointercancel</div>
+        <div class="value err" id="st-cancel">0</div>
+      </div>
+      <div class="stat">
+        <div class="label">Pressure Levels</div>
+        <div class="value ok" id="st-p-levels">0</div>
+      </div>
+      <div class="stat">
+        <div class="label">Coalesced Samples</div>
+        <div class="value" id="st-coalesced">0</div>
+      </div>
+      <div class="stat">
+        <div class="label">Estimated Hz</div>
+        <div class="value" id="st-hz">—</div>
+      </div>
+    </div>
+
+    <div class="pad-wrap compact mb-12">
+      <div class="pad-watermark">Test strokes, pressure ramps, tilt sweeps &amp; palm resting here</div>
+      <canvas id="diag-canvas" aria-label="Diagnostic telemetry drawing pad"></canvas>
+      <div class="pad-status" id="diag-status">Idle • gate: pen-only</div>
+    </div>
+
+    <div class="grid grid-2 mb-12">
+      <section class="card">
+        <h2>Environment Probe</h2>
+        <table class="kv-table" id="env-table">
+          <tbody></tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <h2>Live Stylus Telemetry</h2>
+        <table class="kv-table" id="telemetry-table">
+          <tbody></tbody>
+        </table>
+      </section>
+    </div>
+
+    <section class="card">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+        <h2 style="margin:0;">Diagnostic JSON Report &amp; Verdict</h2>
+        <span class="muted mono" style="font-size:12px;">Click “Generate Report” after testing</span>
+      </div>
+      <pre class="report-box" id="report-box" aria-label="Diagnostic JSON report"></pre>
+    </section>
+
+    <footer class="footer">
+      <span>Coalesced &amp; predicted API calls are wrapped in <code>try/catch</code> with explicit <code>isCoalesced</code> tracking.</span>
+      <a href="./index.html">← Back to Hub</a>
+    </footer>
+  </div>
+
+  <script src="./assets/pointer-core.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      StylusCore.installGlobalErrorBanner();
+
+      var env = StylusCore.probeEnvironment();
+      var canvas = document.getElementById("diag-canvas");
+      var ctx = canvas.getContext("2d");
+      var chkPenOnly = document.getElementById("chk-pen-only");
+      var toastEl = document.getElementById("action-toast");
+      var statusEl = document.getElementById("diag-status");
+      var reportBox = document.getElementById("report-box");
+
+      var penOnly = chkPenOnly.checked;
+      var activePointers = new Map();
+      var segments = [];
+      var latestReportJson = "";
+
+      function createRangeTracker() {
+        return { min: null, max: null, last: null };
+      }
+
+      function updateRange(tracker, val) {
+        if (typeof val !== "number" || !Number.isFinite(val)) return;
+        tracker.last = val;
+        if (tracker.min === null || val < tracker.min) tracker.min = val;
+        if (tracker.max === null || val > tracker.max) tracker.max = val;
+      }
+
+      function formatRange(tracker, digits) {
+        if (tracker.last === null) return "—";
+        var d = digits == null ? 2 : digits;
+        return (
+          tracker.last.toFixed(d) +
+          "  [" +
+          tracker.min.toFixed(d) +
+          " … " +
+          tracker.max.toFixed(d) +
+          "]"
+        );
+      }
+
+      var stats = null;
+
+      function resetStats() {
+        stats = {
+          acceptedDown: 0,
+          acceptedMove: 0,
+          acceptedUp: 0,
+          acceptedSamples: 0,
+          rejectedTouch: 0,
+          rejectedMouse: 0,
+          rejectedOther: 0,
+          pointerCancelAccepted: 0,
+          pointerCancelTotal: 0,
+          rawUpdateCount: 0,
+          coalescedApiCalls: 0,
+          coalescedBatchesMulti: 0,
+          coalescedSamples: 0,
+          coalescedFallbackSamples: 0,
+          coalescedErrors: 0,
+          lastCoalescedError: null,
+          predictedApiCalls: 0,
+          predictedSamples: 0,
+          predictedErrors: 0,
+          seenTypes: { pen: 0, touch: 0, mouse: 0, other: 0 },
+          pressure: createRangeTracker(),
+          pressureUnique: new Set(),
+          pressureUniqueCapped: false,
+          tiltX: createRangeTracker(),
+          tiltY: createRangeTracker(),
+          altitudeAngle: createRangeTracker(),
+          azimuthAngle: createRangeTracker(),
+          twist: createRangeTracker(),
+          tangentialPressure: createRangeTracker(),
+          hzSamples: [],
+          lastSampleTime: null,
+          estimatedHz: null,
+          peakHz: null,
+          lastPointerType: "none"
+        };
+        activePointers.clear();
+        segments.length = 0;
+        redraw();
+      }
+
+      function redraw(dims) {
+        var d = dims || (binder ? binder.getState() : null);
+        if (!d || d.width <= 0 || d.height <= 0) return;
+        ctx.clearRect(0, 0, d.width, d.height);
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        for (var i = 0; i < segments.length; i++) {
+          var seg = segments[i];
+          ctx.strokeStyle = seg.color;
+          ctx.lineWidth = seg.width;
+          ctx.beginPath();
+          ctx.moveTo(seg.x0, seg.y0);
+          ctx.lineTo(seg.x1, seg.y1);
+          ctx.stroke();
+        }
+      }
+
+      var binder = StylusCore.bindResponsiveCanvas(canvas, function (dims) {
+        redraw(dims);
+      });
+
+      function setToast(msg, isErr) {
+        toastEl.textContent = msg;
+        toastEl.className = isErr ? "toast err" : "toast";
+        if (msg) {
+          clearTimeout(setToast._t);
+          setToast._t = setTimeout(function () {
+            toastEl.textContent = "";
+          }, 3000);
+        }
+      }
+
+      function renderEnvTable() {
+        var rows = [
+          ["href", env.href || "(unavailable)"],
+          ["protocol", env.protocol || "(unavailable)"],
+          ["isSecureContext", String(env.isSecureContext)],
+          ["maxTouchPoints", String(env.maxTouchPoints)],
+          ["devicePixelRatio", String(env.devicePixelRatio)],
+          ["PointerEvent", String(env.capabilities.PointerEvent)],
+          ["getCoalescedEvents", String(env.capabilities.getCoalescedEvents)],
+          ["getPredictedEvents", String(env.capabilities.getPredictedEvents)],
+          ["pointerrawupdate", String(env.capabilities.pointerrawupdate)],
+          ["ResizeObserver", String(env.capabilities.ResizeObserver)],
+          ["clipboard.writeText", String(env.capabilities.clipboardWriteText)],
+          ["userAgent", env.userAgent || "(unavailable)"]
+        ];
+        var tbody = document.querySelector("#env-table tbody");
+        tbody.innerHTML = rows
+          .map(function (r) {
+            return (
+              "<tr><th>" +
+              StylusCore.escapeHtml(r[0]) +
+              "</th><td>" +
+              StylusCore.escapeHtml(r[1]) +
+              "</td></tr>"
+            );
+          })
+          .join("");
+      }
+
+      function renderTelemetryTable() {
+        var pMin = stats.pressure.min;
+        var pMax = stats.pressure.max;
+        var rows = [
+          ["last pointerType", stats.lastPointerType],
+          ["seen pen / touch / mouse", stats.seenTypes.pen + " / " + stats.seenTypes.touch + " / " + stats.seenTypes.mouse],
+          ["pressure (min … max)", pMin === null ? "—" : pMin.toFixed(4) + " … " + pMax.toFixed(4)],
+          ["pressure unique levels", stats.pressureUnique.size + (stats.pressureUniqueCapped ? "+" : "")],
+          ["tiltX (deg)", formatRange(stats.tiltX, 1)],
+          ["tiltY (deg)", formatRange(stats.tiltY, 1)],
+          ["altitudeAngle (rad)", formatRange(stats.altitudeAngle, 3)],
+          ["azimuthAngle (rad)", formatRange(stats.azimuthAngle, 3)],
+          ["twist (deg)", formatRange(stats.twist, 1)],
+          ["tangentialPressure", formatRange(stats.tangentialPressure, 3)],
+          ["coalesced batches (>1)", String(stats.coalescedBatchesMulti)],
+          ["predicted samples", String(stats.predictedSamples)],
+          ["pointerrawupdate events", String(stats.rawUpdateCount)],
+          ["Hz (recent / peak)", (stats.estimatedHz ? stats.estimatedHz.toFixed(1) : "—") + " / " + (stats.peakHz ? stats.peakHz.toFixed(1) : "—")]
+        ];
+        var tbody = document.querySelector("#telemetry-table tbody");
+        tbody.innerHTML = rows
+          .map(function (r) {
+            return (
+              "<tr><th>" +
+              StylusCore.escapeHtml(r[0]) +
+              "</th><td>" +
+              StylusCore.escapeHtml(r[1]) +
+              "</td></tr>"
+            );
+          })
+          .join("");
+      }
+
+      var ui = StylusCore.createRafScheduler(function () {
+        document.getElementById("st-accepted").textContent = String(stats.acceptedSamples);
+        document.getElementById("st-rej-touch").textContent = String(stats.rejectedTouch);
+        document.getElementById("st-rej-mouse").textContent = String(stats.rejectedMouse);
+        document.getElementById("st-cancel").textContent =
+          stats.pointerCancelAccepted + " / " + stats.pointerCancelTotal;
+        document.getElementById("st-p-levels").textContent =
+          stats.pressureUnique.size + (stats.pressureUniqueCapped ? "+" : "");
+        document.getElementById("st-coalesced").textContent = String(stats.coalescedSamples);
+        document.getElementById("st-hz").textContent = stats.estimatedHz
+          ? stats.estimatedHz.toFixed(1) + " Hz"
+          : "—";
+        statusEl.textContent =
+          "last: " + stats.lastPointerType + " • gate: " + (penOnly ? "pen-only" : "all pointers");
+        renderTelemetryTable();
+      });
+
+      function countSeenType(type) {
+        if (type === "pen") stats.seenTypes.pen++;
+        else if (type === "touch") stats.seenTypes.touch++;
+        else if (type === "mouse") stats.seenTypes.mouse++;
+        else stats.seenTypes.other++;
+      }
+
+      function rejectPointer(type) {
+        if (type === "touch") stats.rejectedTouch++;
+        else if (type === "mouse") stats.rejectedMouse++;
+        else stats.rejectedOther++;
+      }
+
+      function recordSample(sample, isStart) {
+        stats.acceptedSamples++;
+        updateRange(stats.pressure, sample.pressure);
+        if (stats.pressureUnique.size < 4096) {
+          stats.pressureUnique.add(sample.pressure.toFixed(4));
+        } else {
+          stats.pressureUniqueCapped = true;
+        }
+        updateRange(stats.tiltX, sample.tiltX);
+        updateRange(stats.tiltY, sample.tiltY);
+        updateRange(stats.altitudeAngle, sample.altitudeAngle);
+        updateRange(stats.azimuthAngle, sample.azimuthAngle);
+        updateRange(stats.twist, sample.twist);
+        updateRange(stats.tangentialPressure, sample.tangentialPressure);
+
+        if (isStart) {
+          stats.lastSampleTime = sample.t;
+        } else if (stats.lastSampleTime !== null) {
+          var dt = sample.t - stats.lastSampleTime;
+          stats.lastSampleTime = sample.t;
+          if (dt > 0.25 && dt < 250) {
+            var instHz = 1000 / dt;
+            stats.hzSamples.push(instHz);
+            if (stats.hzSamples.length > 60) {
+              stats.hzSamples.shift();
+            }
+            var sum = 0;
+            for (var i = 0; i < stats.hzSamples.length; i++) sum += stats.hzSamples[i];
+            stats.estimatedHz = sum / stats.hzSamples.length;
+            if (stats.peakHz === null || stats.estimatedHz > stats.peakHz) {
+              stats.peakHz = stats.estimatedHz;
+            }
+          }
+        }
+      }
+
+      function drawInk(x0, y0, x1, y1, pressure, type, isCoalesced) {
+        var color = type === "pen" ? (isCoalesced ? "#c4b5fd" : "#a78bfa") : type === "touch" ? "#34d399" : "#38bdf8";
+        var w = Math.max(1.2, Math.min(7, 1.4 + (pressure || 0.5) * 4.5));
+        segments.push({ x0: x0, y0: y0, x1: x1, y1: y1, color: color, width: w });
+        if (segments.length > 12000) {
+          segments.shift();
+        }
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = w;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function buildVerdict() {
+        var verdict = [];
+        if (env.isSecureContext) {
+          verdict.push("PASS: Running in a secure context (" + env.protocol + ").");
+        } else {
+          verdict.push("WARN: Not a secure context (isSecureContext=false); some browser APIs may be restricted.");
+        }
+
+        if (!env.capabilities.PointerEvent) {
+          verdict.push("FAIL: PointerEvent API is missing in this browser/WebView.");
+        } else {
+          verdict.push("PASS: PointerEvent API is available.");
+        }
+
+        if (stats.seenTypes.pen > 0) {
+          verdict.push("PASS: Stylus input detected (pointerType='pen', " + stats.seenTypes.pen + " events).");
+        } else {
+          verdict.push("INFO: No pointerType='pen' events recorded yet.");
+        }
+
+        if (stats.pressureUnique.size >= 10) {
+          verdict.push("PASS: Dynamic pressure detected (" + stats.pressureUnique.size + " unique levels).");
+        } else if (stats.acceptedSamples > 0) {
+          verdict.push("WARN: Low pressure granularity (" + stats.pressureUnique.size + " unique levels; mouse/touch often emit constant 0.5 or 1.0).");
+        }
+
+        var hasTilt =
+          (stats.tiltX.min !== null && stats.tiltX.max !== stats.tiltX.min) ||
+          (stats.tiltY.min !== null && stats.tiltY.max !== stats.tiltY.min);
+        if (hasTilt) {
+          verdict.push("PASS: Dynamic tiltX/tiltY telemetry detected.");
+        } else if (stats.seenTypes.pen > 0) {
+          verdict.push("INFO: Pen tiltX/tiltY remained constant during this test.");
+        }
+
+        if (stats.coalescedBatchesMulti > 0) {
+          verdict.push("PASS: High-rate getCoalescedEvents() batching observed (" + stats.coalescedBatchesMulti + " multi-sample batches).");
+        } else if (env.capabilities.getCoalescedEvents) {
+          verdict.push("INFO: getCoalescedEvents() exists but no multi-sample batches were observed yet.");
+        } else {
+          verdict.push("WARN: getCoalescedEvents() is unavailable.");
+        }
+
+        if (stats.coalescedErrors > 0) {
+          verdict.push("WARN: getCoalescedEvents() threw " + stats.coalescedErrors + " error(s): " + stats.lastCoalescedError);
+        }
+
+        if (penOnly && stats.rejectedTouch > 0) {
+          verdict.push("PASS: Pen-only gate rejected " + stats.rejectedTouch + " touch event(s) (palm rejection active).");
+        }
+
+        if (stats.pointerCancelAccepted > 0) {
+          verdict.push("WARN: " + stats.pointerCancelAccepted + " accepted pointercancel interruption(s) occurred during active strokes.");
+        }
+
+        return verdict;
+      }
+
+      function buildReport() {
+        var report = {
+          tool: "stylus-lab/diagnostic",
+          schema_version: "1.0",
+          generated_at: new Date().toISOString(),
+          environment: env,
+          settings: {
+            pen_only_gate: penOnly
+          },
+          counts: {
+            accepted_down: stats.acceptedDown,
+            accepted_move: stats.acceptedMove,
+            accepted_up: stats.acceptedUp,
+            accepted_samples: stats.acceptedSamples,
+            rejected_touch: stats.rejectedTouch,
+            rejected_mouse: stats.rejectedMouse,
+            rejected_other: stats.rejectedOther,
+            pointercancel_accepted: stats.pointerCancelAccepted,
+            pointercancel_total: stats.pointerCancelTotal,
+            pointerrawupdate: stats.rawUpdateCount,
+            seen_types: stats.seenTypes
+          },
+          telemetry: {
+            pressure: {
+              min: StylusCore.roundNum(stats.pressure.min, 4),
+              max: StylusCore.roundNum(stats.pressure.max, 4),
+              unique_levels: stats.pressureUnique.size,
+              unique_capped: stats.pressureUniqueCapped
+            },
+            tiltX: {
+              min: StylusCore.roundNum(stats.tiltX.min, 2),
+              max: StylusCore.roundNum(stats.tiltX.max, 2)
+            },
+            tiltY: {
+              min: StylusCore.roundNum(stats.tiltY.min, 2),
+              max: StylusCore.roundNum(stats.tiltY.max, 2)
+            },
+            altitudeAngle: {
+              min: StylusCore.roundNum(stats.altitudeAngle.min, 4),
+              max: StylusCore.roundNum(stats.altitudeAngle.max, 4)
+            },
+            azimuthAngle: {
+              min: StylusCore.roundNum(stats.azimuthAngle.min, 4),
+              max: StylusCore.roundNum(stats.azimuthAngle.max, 4)
+            },
+            twist: {
+              min: StylusCore.roundNum(stats.twist.min, 2),
+              max: StylusCore.roundNum(stats.twist.max, 2)
+            },
+            tangentialPressure: {
+              min: StylusCore.roundNum(stats.tangentialPressure.min, 4),
+              max: StylusCore.roundNum(stats.tangentialPressure.max, 4)
+            },
+            coalesced: {
+              api_calls: stats.coalescedApiCalls,
+              multi_sample_batches: stats.coalescedBatchesMulti,
+              coalesced_samples: stats.coalescedSamples,
+              fallback_samples: stats.coalescedFallbackSamples,
+              errors: stats.coalescedErrors,
+              last_error: stats.lastCoalescedError
+            },
+            predicted: {
+              api_calls: stats.predictedApiCalls,
+              samples: stats.predictedSamples,
+              errors: stats.predictedErrors
+            },
+            sampling_hz: {
+              estimated_recent: StylusCore.roundNum(stats.estimatedHz, 2),
+              peak_rolling: StylusCore.roundNum(stats.peakHz, 2)
+            }
+          },
+          verdict: buildVerdict()
+        };
+        latestReportJson = JSON.stringify(report, null, 2);
+        reportBox.textContent = latestReportJson;
+        return report;
+      }
+
+      canvas.addEventListener("pointerdown", function (e) {
+        var type = e.pointerType || "other";
+        stats.lastPointerType = type;
+        countSeenType(type);
+        if (penOnly && type !== "pen") {
+          rejectPointer(type);
+          ui.schedule();
+          return;
+        }
+        try {
+          canvas.setPointerCapture(e.pointerId);
+        } catch (_) {}
+
+        stats.acceptedDown++;
+        var rect = canvas.getBoundingClientRect();
+        var sample = StylusCore.readPointerTelemetry(e, rect, false);
+        recordSample(sample, true);
+        activePointers.set(e.pointerId, { x: sample.x, y: sample.y, type: type });
+        drawInk(sample.x, sample.y, sample.x + 0.1, sample.y + 0.1, sample.pressure, type, false);
+        ui.schedule();
+      });
+
+      canvas.addEventListener("pointermove", function (e) {
+        var type = e.pointerType || "other";
+        stats.lastPointerType = type;
+        countSeenType(type);
+        if (penOnly && type !== "pen") {
+          if (e.buttons > 0) {
+            rejectPointer(type);
+            ui.schedule();
+          }
+          return;
+        }
+        var prev = activePointers.get(e.pointerId);
+        if (!prev) {
+          return;
+        }
+
+        stats.acceptedMove++;
+        var rect = canvas.getBoundingClientRect();
+
+        var batch = StylusCore.extractCoalescedEvents(e);
+        if (batch.apiCalled) stats.coalescedApiCalls++;
+        if (batch.error) {
+          stats.coalescedErrors++;
+          stats.lastCoalescedError = batch.error;
+        }
+        if (batch.apiCount > 1) {
+          stats.coalescedBatchesMulti++;
+        }
+
+        for (var i = 0; i < batch.items.length; i++) {
+          var item = batch.items[i];
+          var sample = StylusCore.readPointerTelemetry(item.event, rect, item.isCoalesced);
+          if (item.isCoalesced) stats.coalescedSamples++;
+          else stats.coalescedFallbackSamples++;
+          recordSample(sample, false);
+          drawInk(prev.x, prev.y, sample.x, sample.y, sample.pressure, type, item.isCoalesced);
+          prev.x = sample.x;
+          prev.y = sample.y;
+        }
+
+        var pred = StylusCore.extractPredictedEvents(e);
+        if (pred.apiCalled) stats.predictedApiCalls++;
+        if (pred.error) stats.predictedErrors++;
+        stats.predictedSamples += pred.count;
+
+        ui.schedule();
+      });
+
+      canvas.addEventListener("pointerup", function (e) {
+        var type = e.pointerType || "other";
+        if (penOnly && type !== "pen") {
+          return;
+        }
+        if (activePointers.has(e.pointerId)) {
+          stats.acceptedUp++;
+          activePointers.delete(e.pointerId);
+          ui.schedule();
+        }
+      });
+
+      canvas.addEventListener("pointercancel", function (e) {
+        stats.pointerCancelTotal++;
+        var type = e.pointerType || "other";
+        if (activePointers.has(e.pointerId) && (!penOnly || type === "pen")) {
+          stats.pointerCancelAccepted++;
+        }
+        activePointers.delete(e.pointerId);
+        ui.schedule();
+      });
+
+      if (env.capabilities.pointerrawupdate) {
+        canvas.addEventListener("pointerrawupdate", function () {
+          stats.rawUpdateCount++;
+        });
+      }
+
+      chkPenOnly.addEventListener("change", function () {
+        penOnly = chkPenOnly.checked;
+        activePointers.clear();
+        ui.schedule();
+      });
+
+      document.getElementById("btn-reset").addEventListener("click", function () {
+        resetStats();
+        buildReport();
+        ui.schedule();
+        setToast("Telemetry cleared");
+      });
+
+      document.getElementById("btn-refresh-report").addEventListener("click", function () {
+        buildReport();
+        setToast("Report updated");
+      });
+
+      document.getElementById("btn-copy-report").addEventListener("click", function () {
+        buildReport();
+        StylusCore.copyText(latestReportJson).then(function (res) {
+          if (res.ok) {
+            setToast("Copied (" + res.method + ")");
+          } else {
+            setToast("Copy blocked — use Download JSON", true);
+          }
+        });
+      });
+
+      document.getElementById("btn-download-report").addEventListener("click", function () {
+        buildReport();
+        var fname = StylusCore.makeTimestampId("stylus-diagnostic") + ".json";
+        StylusCore.downloadText(fname, latestReportJson, "application/json;charset=utf-8");
+        setToast("Downloaded " + fname);
+      });
+
+      resetStats();
+      renderEnvTable();
+      renderTelemetryTable();
+      buildReport();
+    })();
+  </script>
+</body>
+</html>
+
